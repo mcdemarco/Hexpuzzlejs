@@ -8,7 +8,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, thickness;
+      var hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, maxcolors, thickness;
       var jig;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -19,6 +19,12 @@
       function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
       function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
       function updateomitframe() { $("frame").disabled = $("framecorner").disabled = $("omitframe").checked; update(); }
+      function updatemaxcolors() {
+         var val = parseInt($("maxcolors").value);
+         $("maxcolors").value = val >= 1 ? val : 6;
+         $("maxcolors").hidden = !$("limitcolors").checked;
+         update();
+      }
       function updateshape() {
          var ishexagon = $("shape").value == "hexagon";
          $("siderow").hidden = !ishexagon;
@@ -231,7 +237,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "frame", "omitframe", "framecorner", "minpsize", "maxpsize", "thickness"];
+      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "frame", "omitframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -265,6 +271,7 @@
          updatencols();
          updatenrows();
          updateomitframe();
+         updatemaxcolors();
          return !settings.generating;
       }
 
@@ -762,6 +769,24 @@
             return data + "</svg>";
          }
 
+         // Looks like the jigsaw on the page. The edges are padded so that the outermost lines aren't cut in half.
+         exportsvg_color(border, crad) {
+            var linewidth = crad / 20;
+            var framewidth = omitframe ? 0 : 0.5;
+            var padding = Math.max(linewidth, framewidth) / 2;
+            var width = getwidth(crad, border, this) + 2 * padding;
+            var height = getheight(crad, border, this) + 2 * padding;
+
+            var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg height=\"" + height + "mm\" version=\"1.1\" viewBox=\"" + -padding + " " + -padding + " " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\">";
+            this.multipaths(border, crad).forEach((path, i) => {
+               data += "<path fill=\"" + this.colors[i] + "\" stroke=\"black\" stroke-width=\"" + linewidth + "\" d=\"" + path + "\"></path>";
+            });
+            if (!omitframe) {
+               data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"" + framewidth + "\" d=\"" + createframe(border, crad) + "\"></path>";
+            }
+            return data + "</svg>";
+         }
+
          singlepath(border, crad) {
 
             var data = "";
@@ -810,7 +835,8 @@
          }
 
          colorpieces() {
-            var palette = spacedcolors(this.pieces.length);
+            seed = this.colorseed;
+            var palette = spacedcolors(Math.min(this.pieces.length, maxcolors));
             this.colors = this.pieces.map((p, i) => palette[i % palette.length]);
          }
 
@@ -854,6 +880,7 @@
          rad = parseFloat($("cradius").value);
          minp = parseInt($("minpsize").value);
          maxp = parseInt($("maxpsize").value);
+         maxcolors = $("limitcolors").checked ? parseInt($("maxcolors").value) : Infinity;
          thickness = parseFloat($("thickness").value);
       }
 
@@ -888,6 +915,9 @@
                   return;
                }
                save(svgfilename("cutout"), jig.exportsvg_cutout(frame, rad, thickness));
+               break;
+            case 4:
+               save(svgfilename("color"), jig.exportsvg_color(frame, rad));
                break;
          }
 
@@ -969,9 +999,17 @@
          jig.seed = seed;
 
          jig.generate();
+         jig.colorseed = seed;
          jig.colorpieces();
          draw();
          savesettings();
+      }
+
+      function recolor() {
+         if (jig) {
+            jig.colorpieces();
+            draw();
+         }
       }
 
       function draw() {
@@ -1073,20 +1111,22 @@
          <td></td>
       </tr>
       <tr>
+         <td><label><input id="limitcolors" type="checkbox" onchange="updatemaxcolors(); recolor();" /> Limited colors</label></td>
+         <td><input id="maxcolors" type="text" value="6" size="4" onchange="updatemaxcolors(); recolor();" hidden /></td>
+         <td></td>
+      </tr>
+      <tr>
          <td>Cutout line thickness:</td>
          <td><input id="thickness" type="text" value="1.0" size="4" onchange="update()" /> mm</td>
          <td></td>
       </tr>
       <tr>
-         <td>Jigsaw size: <label id="width">w</label> x <label id="height">h</label> mm</td>
+        <td>Jigsaw size: <label id="width">w</label> x <label id="height">h</label> mm,</td>
+	<td> <label id="piececount">0</label> pieces</td>
       </tr>
 
       <tr>
          <td><button onclick="generate()">Generate Jigsaw</button></td>
-         <td><button onclick="savesvg(0)">Download SVG (individual pieces, overlap)</button></td>
-         <td><button onclick="savesvg(1)">Download SVG (non-overlapping vectors)</button></td>
-         <td><button onclick="savesvg(2)">Download SVG (non-overlapping vectors, single path)</button></td>
-         <td><button onclick="savesvg(3)">Download SVG (cutout)</button></td>
       </tr>
    </table>
    <svg id="puzzlecontainer" overflow="visible">
@@ -1094,7 +1134,14 @@
    </svg>
    <table>
       <tr>
-         <td>This jigsaw has: <label id="piececount">0</label> pieces</td>
+         <td>Download SVG:</td>
+         <td>
+            <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
+            <button onclick="savesvg(1)" title="Shared edges are drawn only once">Non-overlapping</button>
+            <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Single path</button>
+            <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
+            <button onclick="savesvg(4)" title="Colored pieces, as shown above">Color</button>
+         </td>
       </tr>
    </table>
 </body>
