@@ -16,10 +16,10 @@
 
       function $(id) { return document.getElementById(id); }
 
-      function updateseed() { $("_seed").value = $("seed").value; update(); }
+      function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
+      function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
       function updatencols() { $("_ncols").value = $("ncols").value; update(); }
       function updatenrows() { $("_nrows").value = $("nrows").value; update(); }
-      function update_seed() { var val = parseInt($("_seed").value); if (!isNaN(val)) { $("seed").value = val; } updateseed(); }
       function update_ncols() { var val = parseInt($("_ncols").value); if (!isNaN(val)) { $("ncols").value = val; } updatencols(); }
       function update_nrows() { var val = parseInt($("_nrows").value); if (!isNaN(val)) { $("nrows").value = val; } updatenrows(); }
 
@@ -95,13 +95,20 @@
       }
 
 
+      // Alternate rows are offset by half a circle, so x counts half circles and y counts pairs of rows:
+      // even x is in the upper row of the pair, and odd x is in the lower one.
       class TileGrid {
-         constructor(nrow, ncol) {
-            this.nrow = nrow;
-            this.ncol = ncol;
-            this.visited = new Array(this.ncol * this.nrow).fill(false);
-            this._nunvisited = this.ncol * this.nrow;
-            this.owners = new Array(this.ncol * this.nrow).fill(null);
+         constructor(ncols, nrows) {
+            this.nrows = nrows;
+            this.width = 2 * ncols;
+            this.height = Math.ceil(nrows / 2);
+            this.owners = new Array(this.width * this.height).fill(null);
+            this.visited = this.owners.map((o, index) => !this.istilevalid(this.tileat(index)));
+            this._nunvisited = ncols * nrows;
+         }
+
+         tileat(index) {
+            return new Tile(index % this.width, Math.floor(index / this.width));
          }
 
          randomemptytile() {
@@ -113,39 +120,37 @@
             }, []);
 
             var index = emptytiles[Math.floor(uniform(0, emptytiles.length))];
-            var y = Math.floor(index / this.nrow);
-            var x = index % this.nrow;
-            return new Tile(x, y);
+            return this.tileat(index);
          }
 
          istilevalid(v) {
-            return (v.x >= 0 && v.x < this.nrow && v.y >= 0 && v.y < this.ncol);
+            return (v.x >= 0 && v.x < this.width && v.y >= 0 && 2 * v.y + v.x % 2 < this.nrows);
          }
 
          istilevisited(v) {
-            return this.visited[v.y * this.nrow + v.x];
+            return this.visited[v.y * this.width + v.x];
          }
 
          visittile(v) {
-            if (!this.visited[v.y * this.nrow + v.x]) {
-               this.visited[v.y * this.nrow + v.x] = true;
+            if (!this.visited[v.y * this.width + v.x]) {
+               this.visited[v.y * this.width + v.x] = true;
                this._nunvisited--;
             }
          }
 
          unvisittile(v) {
-            if (this.visited[v.y * this.nrow + v.x]) {
-               this.visited[v.y * this.nrow + v.x] = false;
+            if (this.visited[v.y * this.width + v.x]) {
+               this.visited[v.y * this.width + v.x] = false;
                this._nunvisited++;
             }
          }
 
          getowner(v) {
-            return this.owners[v.y * this.nrow + v.x];
+            return this.owners[v.y * this.width + v.x];
          }
 
          setowner(v, piece) {
-            this.owners[v.y * this.nrow + v.x] = piece;
+            this.owners[v.y * this.width + v.x] = piece;
          }
 
          get nunvisited() {
@@ -610,12 +615,12 @@
 
          drawgrid(border, crad) {
             var centers = [];
-            for (var i = 0; i < this.grid.nrow; i++) {
-               for (var j = 0; j < this.grid.ncol; j++) {
-                  var a = new HexArc(i, j, rad, border, 0, 1);
-                  centers.push(a.cp);
+            this.grid.visited.forEach((o, index) => {
+               var v = this.grid.tileat(index);
+               if (this.grid.istilevalid(v)) {
+                  centers.push(new HexArc(v.x, v.y, rad, border, 0, 1).cp);
                }
-            }
+            });
             return centers;
          }
 
@@ -653,7 +658,7 @@
       function parse_input() {
          seed = parseInt($("seed").value);
          ncols = parseInt($("ncols").value);
-         nrows = parseInt($("nrows").value)*2;
+         nrows = parseInt($("nrows").value);
          frame = parseFloat($("frame").value);
          framecorner = parseFloat($("framecorner").value);
          rad = parseFloat($("cradius").value);
@@ -664,8 +669,8 @@
 
       function update() {
          parse_input();
-         $("width").innerHTML = getwidth(rad, frame);
-         $("height").innerHTML = getheight(rad, frame);
+         $("width").innerHTML = Math.round(getwidth(rad, frame));
+         $("height").innerHTML = Math.round(getheight(rad, frame));
       }
       function savesvg(mode) {
          switch (mode) {
@@ -683,7 +688,7 @@
       }
 
       function getwidth(crad, border) {
-         return (this.ncols + 1) * crad + 2 * border;
+         return (2 * this.ncols + 1) * crad + 2 * border;
       }
 
       function getheight(crad, border) {
@@ -721,8 +726,11 @@
       }
 
       function generate() {
+         if ($("randomize").checked) {
+            $("seed").value = Math.floor(Math.random() * 10000);
+         }
          parse_input();
-         jig = new CircleFractalJigsaw(ncols, nrows/2, minp, maxp);
+         jig = new CircleFractalJigsaw(ncols, nrows, minp, maxp);
 
          jig.generate();
          $("puzzlecontainer").setAttribute("width", getwidth(rad, frame));
@@ -757,18 +765,21 @@
          $("piececount").innerHTML = jig.npieces();
       }
    </script>
+   <style>
+      #seed:read-only { background: #eee; color: #555; }
+   </style>
 </head>
 
 
-<body onload="$('seed').value = Math.random() * 10000; updateseed();">
+<body onload="updaterandomize(); update(); generate();">
    <table>
       <tr>
          <td>Seed:</td>
-         <td><input id="_seed" type="text" value="0" onchange="update_seed()" /></td>
-         <td><input id="seed" type="range" value="0" min="0" max="9999" step="1" onchange="updateseed()" /></td>
+         <td><input id="seed" type="text" value="0" onchange="updateseed()" /></td>
+         <td><label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Randomize</label></td>
       </tr>
       <tr>
-         <td>Columns:</td>
+         <td>Circles per row:</td>
          <td><input id="_ncols" type="text" value="20" onchange="update_ncols()" /></td>
          <td><input id="ncols" type="range" value="20" min="2" max="250" step="1" onchange="updatencols()" /></td>
       </tr>
