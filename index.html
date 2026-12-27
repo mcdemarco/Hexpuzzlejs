@@ -1122,19 +1122,22 @@
             <span><input id="thickness" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
          </div>
          <p>Jigsaw size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span> pieces</p>
-         <button onclick="generate()">Generate Jigsaw</button>
+	<div class="downloads">
+          Download SVG:
+          <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
+          <button onclick="savesvg(1)" title="Shared edges are drawn only once">Non-overlapping</button>
+          <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Single path</button>
+          <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
+          <button onclick="savesvg(4)" title="Colored pieces, as shown above">Color</button>
+	</div>
       </section>
       <section>
-         <svg id="puzzlecontainer" overflow="visible"></svg>
-         <div class="downloads">
-            Download SVG:
-            <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
-            <button onclick="savesvg(1)" title="Shared edges are drawn only once">Non-overlapping</button>
-            <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Single path</button>
-            <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
-            <button onclick="savesvg(4)" title="Colored pieces, as shown above">Color</button>
-         </div>
+	<p>
+          <button onclick="generate()">Generate Jigsaw</button>
+	</p>
+        <svg id="puzzlecontainer" overflow="visible"></svg>
       </section>
+      
    </main>
 </body>
 
