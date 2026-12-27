@@ -210,6 +210,42 @@
          }
       }
 
+      const settingskey = "hex-jigsaw-settings";
+      const settingids = ["seed", "randomize", "ncols", "nrows", "cradius", "frame", "omitframe", "framecorner", "minpsize", "maxpsize", "thickness"];
+
+      // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
+      function savesettings(generating = false) {
+         var settings = { generating: generating };
+         settingids.forEach((id) => {
+            settings[id] = $(id).type == "checkbox" ? $(id).checked : $(id).value;
+         });
+         try {
+            localStorage.setItem(settingskey, JSON.stringify(settings));
+         } catch (e) {
+            console.warn("Could not save settings", e);
+         }
+      }
+
+      // Returns whether to generate a jigsaw right away. If the last attempt was abandoned because the settings
+      // were too slow, trying again would freeze the page on every visit.
+      function loadsettings() {
+         var settings = null;
+         try {
+            settings = JSON.parse(localStorage.getItem(settingskey));
+         } catch (e) {
+            console.warn("Could not load settings", e);
+         }
+         settings = Object(settings);
+         settingids.filter(id => id in settings).forEach((id) => {
+            $(id)[$(id).type == "checkbox" ? "checked" : "value"] = settings[id];
+         });
+         updaterandomize();
+         updatencols();
+         updatenrows();
+         updateomitframe();
+         return !settings.generating;
+      }
+
       // Converts to OKLab, where the distance between two colors matches how different they look.
       function oklab(red, green, blue) {
          var [r, g, b] = [red, green, blue].map(v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
@@ -851,6 +887,7 @@
          if ($("randomize").checked) {
             $("seed").value = Math.floor(Math.random() * 10000);
          }
+         savesettings(true);
          parse_input();
          jig = new CircleFractalJigsaw(ncols, nrows, minp, maxp);
          jig.seed = seed;
@@ -858,6 +895,7 @@
          jig.generate();
          jig.colorpieces();
          draw();
+         savesettings();
       }
 
       function draw() {
@@ -901,7 +939,7 @@
 </head>
 
 
-<body onload="updaterandomize(); updateomitframe(); generate();">
+<body onload="if (loadsettings()) { generate(); }" onchange="savesettings();">
    <table>
       <tr>
          <td>Seed:</td>
