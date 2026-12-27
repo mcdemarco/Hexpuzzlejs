@@ -8,7 +8,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var ncols, nrows, rad, frame, framecorner, minp, maxp;
+      var ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, thickness;
       var jig;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -18,6 +18,7 @@
 
       function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
       function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
+      function updateomitframe() { $("frame").disabled = $("framecorner").disabled = $("omitframe").checked; update(); }
       function updatencols() { $("_ncols").value = $("ncols").value; update(); }
       function updatenrows() { $("_nrows").value = $("nrows").value; update(); }
       function update_ncols() { var val = parseInt($("_ncols").value); if (!isNaN(val)) { $("ncols").value = val; } updatencols(); }
@@ -207,6 +208,50 @@
          get sextant() {
             return this._sextant;
          }
+      }
+
+      // Converts to OKLab, where the distance between two colors matches how different they look.
+      function oklab(red, green, blue) {
+         var [r, g, b] = [red, green, blue].map(v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+         var l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+         var m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+         var s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+         return [
+            0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+         ];
+      }
+
+      // Repeatedly takes the color furthest from all those already taken, starting from a random one.
+      function spacedcolors(n) {
+         const minlightness = 0.4;
+         const minfromwhite = 0.1;
+         const white = [1, 0, 0];
+         var distance = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+         var candidates = [];
+         for (var i = 0; i < 4096; i++) {
+            var lab = oklab((i >> 8) / 15, ((i >> 4) & 15) / 15, (i & 15) / 15);
+            var spacing = distance(lab, white);
+            if (lab[0] >= minlightness && spacing >= minfromwhite) {
+               candidates.push({ hex: "#" + i.toString(16).padStart(3, "0"), lab: lab, spacing: spacing });
+            }
+         }
+
+         var colors = [];
+         var next = candidates[Math.floor(uniform(0, candidates.length))];
+         while (colors.length < n && next.spacing > 0) {
+            colors.push(next.hex);
+            var taken = next;
+            taken.spacing = 0;
+            candidates.forEach((c) => {
+               c.spacing = Math.min(c.spacing, distance(c.lab, taken.lab));
+               if (c.spacing > next.spacing) {
+                  next = c;
+               }
+            });
+         }
+         return colors;
       }
 
       class CircleFractalJigsaw {
@@ -506,8 +551,8 @@
          }
 
          exportsvg(border, crad) {
-            var width = getwidth(crad, border);
-            var height = getheight(crad, border);
+            var width = getwidth(crad, border, this.ncols);
+            var height = getheight(crad, border, this.nrows);
 
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg baseProfile=\"full\" height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:ev=\"http://www.w3.org/2001/xml-events\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs />"
 
@@ -519,13 +564,13 @@
                });
                data += "Z\"></path>";
             });
-            data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"" + createframe(border, crad) + "\"></path>";
+            data += framepath(border, crad);
             data += "</svg>";
             return data;
          }
          exportsvg_nooverlap_singlepath(border, crad) {
-            var width = getwidth(crad, border);
-            var height = getheight(crad, border);
+            var width = getwidth(crad, border, this.ncols);
+            var height = getheight(crad, border, this.nrows);
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg baseProfile=\"full\" height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:ev=\"http://www.w3.org/2001/xml-events\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs />"
             var allarcs = [];
             data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"";
@@ -544,14 +589,14 @@
                });
             });
             data += "\"></path>"
-            data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"" + createframe(border, crad) + "\"></path>";
+            data += framepath(border, crad);
             data += "</svg>";
             return data;
          }
 
          exportsvg_nooverlap(border, crad) {
-            var width = getwidth(crad, border);
-            var height = getheight(crad, border);
+            var width = getwidth(crad, border, this.ncols);
+            var height = getheight(crad, border, this.nrows);
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg baseProfile=\"full\" height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:ev=\"http://www.w3.org/2001/xml-events\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs />"
             var allarcs = [];
             var path = "";
@@ -579,9 +624,72 @@
                   data += path;
                }
             });
-            data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"" + createframe(border, crad) + "\"></path>";
+            data += framepath(border, crad);
             data += "</svg>";
             return data;
+         }
+
+         // The outline of the whole puzzle, including the gaps between neighboring circles along its edge.
+         rimarcs(rad, border) {
+            var arcs = new Map();
+            var key = (p) => p.x.toFixed(3) + "," + p.y.toFixed(3);
+            var isfilled = (v, s) => this.grid.istilevalid(DiagonalConnection.FromPointAndSextant(v, s % 6).p2);
+            for (var x = -2; x < this.grid.width + 2; x++) {
+               for (var y = -1; y <= this.grid.height; y++) {
+                  var v = new Tile(x, y);
+                  var inside = this.grid.istilevalid(v);
+                  for (var s = 0; s < 6; s++) {
+                     if (isfilled(v, s) != inside && isfilled(v, s + 1) != inside) {
+                        var arc = new HexArc(x, y, rad, border, s, inside ? 1 : 0);
+                        arcs.set(key(arc.sp), arc);
+                     }
+                  }
+               }
+            }
+
+            var first = arcs.values().next().value;
+            var rim = [first];
+            for (var arc = arcs.get(key(first.ep)); arc !== first; arc = arcs.get(key(arc.ep))) {
+               rim.push(arc);
+            }
+            return rim;
+         }
+
+         // Every arc meets the next one smoothly, so changing the radii moves the whole outline by an even amount.
+         static offsetpath(arcs, rad, offset) {
+            var data = "";
+            arcs.forEach((a, i) => {
+               var r = rad + (a.sign ? offset : -offset);
+               var move = (p) => (a.cp.x + (p.x - a.cp.x) * r / rad) + " " + (a.cp.y + (p.y - a.cp.y) * r / rad);
+               if (i == 0) {
+                  data += "M" + move(a.sp) + " ";
+               }
+               data += "A " + r + " " + r + " 0 0," + a.sign + " " + move(a.ep) + " ";
+            });
+            return data + "Z ";
+         }
+
+         // Solid lines around openings for the pieces and the frame, with the gaps between pieces filled in.
+         exportsvg_cutout(border, crad, thickness) {
+            var solid = (path) => "<path fill=\"black\" fill-rule=\"evenodd\" stroke=\"none\" d=\"" + path + "\"></path>";
+            var margin = border + thickness / 2;
+            var width = getwidth(crad, margin, this.ncols);
+            var height = getheight(crad, margin, this.nrows);
+
+            var lines = CircleFractalJigsaw.offsetpath(this.rimarcs(crad, margin), crad, thickness / 2);
+            this.pieces.forEach((p) => {
+               lines += CircleFractalJigsaw.offsetpath(CircleFractalJigsaw.piecearcs(p, crad, margin), crad, -thickness / 2);
+            });
+
+            var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\">";
+            data += solid(lines);
+            if (!omitframe) {
+               var innercorner = Math.max(0, framecorner - thickness / 2);
+               // The outer corners stay square, so that cutting out the shape trims the frame's rounded corners.
+               data += solid(roundedrect(0, 0, width, height, 0) + " "
+                  + roundedrect(thickness, thickness, width - 2 * thickness, height - 2 * thickness, innercorner));
+            }
+            return data + "</svg>";
          }
 
          singlepath(border, crad) {
@@ -630,6 +738,12 @@
             }
             this.fixsmallpieces();
          }
+
+         colorpieces() {
+            var palette = spacedcolors(this.pieces.length);
+            this.colors = this.pieces.map((p, i) => palette[i % palette.length]);
+         }
+
          npieces() {
             return this.pieces.length;
          }
@@ -659,70 +773,78 @@
          seed = parseInt($("seed").value);
          ncols = parseInt($("ncols").value);
          nrows = parseInt($("nrows").value);
-         frame = parseFloat($("frame").value);
+         omitframe = $("omitframe").checked;
+         frame = omitframe ? 0 : parseFloat($("frame").value);
          framecorner = parseFloat($("framecorner").value);
          rad = parseFloat($("cradius").value);
          minp = parseInt($("minpsize").value);
          maxp = parseInt($("maxpsize").value);
+         thickness = parseFloat($("thickness").value);
       }
 
 
       function update() {
          parse_input();
-         $("width").innerHTML = Math.round(getwidth(rad, frame));
-         $("height").innerHTML = Math.round(getheight(rad, frame));
+         $("width").innerHTML = Math.round(getwidth(rad, frame, ncols));
+         $("height").innerHTML = Math.round(getheight(rad, frame, nrows));
       }
+      // Uses the settings stored with the jigsaw, since the inputs may have changed since it was generated.
+      function svgfilename(type) {
+         return "hex-jigsaw-" + jig.nrows + "x" + jig.ncols + "-" + jig.seed + "-" + type + ".svg";
+      }
+
       function savesvg(mode) {
          switch (mode) {
             case 0:
-               save("jigsaw.svg", jig.exportsvg(frame, rad));
+               save(svgfilename("pieces"), jig.exportsvg(frame, rad));
                break;
             case 1:
-               save("jigsaw.svg", jig.exportsvg_nooverlap(frame, rad));
+               save(svgfilename("vectors"), jig.exportsvg_nooverlap(frame, rad));
                break;
             case 2:
-               save("jigsaw.svg", jig.exportsvg_nooverlap_singlepath(frame, rad));
+               save(svgfilename("path"), jig.exportsvg_nooverlap_singlepath(frame, rad));
+               break;
+            case 3:
+               // The narrowest part of a piece is 2 * (sqrt(3) - 1) radii wide, and thicker lines would close it.
+               var maxthickness = Math.floor(20 * (Math.sqrt(3) - 1) * rad) / 10;
+               if (!(thickness > 0 && thickness < maxthickness)) {
+                  alert("The line thickness must be more than 0 and less than " + maxthickness + " mm for this circle radius.");
+                  return;
+               }
+               save(svgfilename("cutout"), jig.exportsvg_cutout(frame, rad, thickness));
                break;
          }
 
       }
 
-      function getwidth(crad, border) {
-         return (2 * this.ncols + 1) * crad + 2 * border;
+      function getwidth(crad, border, ncols) {
+         return (2 * ncols + 1) * crad + 2 * border;
       }
 
-      function getheight(crad, border) {
+      function getheight(crad, border, nrows) {
          const sin60 = 0.86602540378443864676372317075294;
-         return 2 * crad + (this.nrows - 1) * 2 * crad * sin60 + 2 * border;
+         return 2 * crad + (nrows - 1) * 2 * crad * sin60 + 2 * border;
+      }
+
+      function framepath(border, crad) {
+         return omitframe ? "" : "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"" + createframe(border, crad) + "\"></path>";
       }
 
       function createframe(border, crad) {
-         var width = getwidth(crad, border);
-         var height = getheight(crad, border);
+         return roundedrect(0, 0, getwidth(crad, border, jig.ncols), getheight(crad, border, jig.nrows), framecorner);
+      }
 
-         var data = "M" + framecorner + "," + 0 + " ";
-         data += "H " + (width - framecorner);
-         if (framecorner > 0) {
-            data += "A " + framecorner + " " + framecorner + " 0 0,1 " + width + " " + framecorner + " ";
-         }
+      function roundedrect(x, y, width, height, corner) {
+         var right = x + width;
+         var bottom = y + height;
+         var arc = (endx, endy) => corner > 0 ? "A " + corner + " " + corner + " 0 0,1 " + endx + " " + endy + " " : "";
 
-         data += "V " + (height - framecorner);
-         if (framecorner > 0) {
-            data += "A " + framecorner + " " + framecorner + " 0 0,1 " + (width - framecorner) + " " + height + " ";
-         }
-
-         data += "H " + (framecorner);
-         if (framecorner > 0) {
-            data += "A " + framecorner + " " + framecorner + " 0 0,1 " + 0 + " " + (height - framecorner) + " ";
-         }
-
-         data += "V " + (framecorner);
-         if (framecorner > 0) {
-            data += "A " + framecorner + " " + framecorner + " 0 0,1 " + (framecorner) + " " + 0 + " ";
-         }
-
-         data += "Z";
-         return data;
+         return "M" + (x + corner) + "," + y + " "
+            + "H " + (right - corner) + arc(right, y + corner)
+            + "V " + (bottom - corner) + arc(right - corner, bottom)
+            + "H " + (x + corner) + arc(x, bottom - corner)
+            + "V " + (y + corner) + arc(x + corner, y)
+            + "Z";
       }
 
       function generate() {
@@ -731,10 +853,16 @@
          }
          parse_input();
          jig = new CircleFractalJigsaw(ncols, nrows, minp, maxp);
+         jig.seed = seed;
 
          jig.generate();
-         $("puzzlecontainer").setAttribute("width", getwidth(rad, frame));
-         $("puzzlecontainer").setAttribute("height", getheight(rad, frame));
+         jig.colorpieces();
+         draw();
+      }
+
+      function draw() {
+         $("puzzlecontainer").setAttribute("width", getwidth(rad, frame, jig.ncols));
+         $("puzzlecontainer").setAttribute("height", getheight(rad, frame, jig.nrows));
 
          while ($("puzzlecontainer").firstChild) {
             $("puzzlecontainer").removeChild($("puzzlecontainer").firstChild);
@@ -748,20 +876,22 @@
          //    circle.setAttribute("fill", "none");
          //    $("puzzlecontainer").appendChild(circle);
          // });
-         jig.multipaths(frame, rad).forEach((p) => {
+         jig.multipaths(frame, rad).forEach((p, i) => {
             var newpath = document.createElementNS($("puzzlecontainer").namespaceURI, "path")
             newpath.setAttribute("d", p);
             newpath.setAttribute("stroke", "black");
             newpath.setAttribute("stroke-width", rad / 20.0);
-            newpath.setAttribute("fill", "#" + Math.floor(uniform(0, 16777216)).toString(16).padStart(6, "0"));
+            newpath.setAttribute("fill", jig.colors[i]);
             $("puzzlecontainer").appendChild(newpath);
          });
-         var framedraw = document.createElementNS($("puzzlecontainer").namespaceURI, "path")
-         framedraw.setAttribute("d", createframe(frame, rad));
-         framedraw.setAttribute("stroke", "black");
-         framedraw.setAttribute("fill", "none");
-         framedraw.setAttribute("stroke-width", 0.5);
-         $("puzzlecontainer").appendChild(framedraw);
+         if (!omitframe) {
+            var framedraw = document.createElementNS($("puzzlecontainer").namespaceURI, "path")
+            framedraw.setAttribute("d", createframe(frame, rad));
+            framedraw.setAttribute("stroke", "black");
+            framedraw.setAttribute("fill", "none");
+            framedraw.setAttribute("stroke-width", 0.5);
+            $("puzzlecontainer").appendChild(framedraw);
+         }
          $("piececount").innerHTML = jig.npieces();
       }
    </script>
@@ -771,7 +901,7 @@
 </head>
 
 
-<body onload="updaterandomize(); update(); generate();">
+<body onload="updaterandomize(); updateomitframe(); generate();">
    <table>
       <tr>
          <td>Seed:</td>
@@ -796,7 +926,7 @@
       <tr>
          <td>Frame size:</td>
          <td><input id="frame" type="text" value="6.0" size="4" onchange="update()" /> mm</td>
-         <td></td>
+         <td><label><input id="omitframe" type="checkbox" onchange="updateomitframe(); draw();" /> Omit frame</label></td>
       </tr>
       <tr>
          <td>Frame corner radius:</td>
@@ -814,6 +944,11 @@
          <td></td>
       </tr>
       <tr>
+         <td>Cutout line thickness:</td>
+         <td><input id="thickness" type="text" value="1.0" size="4" onchange="update()" /> mm</td>
+         <td></td>
+      </tr>
+      <tr>
          <td>Jigsaw size: <label id="width">w</label> x <label id="height">h</label> mm</td>
       </tr>
 
@@ -822,9 +957,10 @@
          <td><button onclick="savesvg(0)">Download SVG (individual pieces, overlap)</button></td>
          <td><button onclick="savesvg(1)">Download SVG (non-overlapping vectors)</button></td>
          <td><button onclick="savesvg(2)">Download SVG (non-overlapping vectors, single path)</button></td>
+         <td><button onclick="savesvg(3)">Download SVG (cutout)</button></td>
       </tr>
    </table>
-   <svg id="puzzlecontainer">
+   <svg id="puzzlecontainer" overflow="visible">
       <!-- <path id="puzzlepath" fill="none" stroke="Black"></path> -->
    </svg>
    <table>
