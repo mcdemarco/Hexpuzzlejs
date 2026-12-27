@@ -4,6 +4,7 @@
 <head>
    <!-- HTML and several functions based or copied from https://github.com/Draradech/jigsaw -->
    <meta charset="UTF-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
    <title>Hex jigsaw puzzle generator</title>
    <script type="text/javascript">
 
@@ -18,7 +19,7 @@
 
       function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
       function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
-      function updateomitframe() { $("frame").disabled = $("framecorner").disabled = $("omitframe").checked; update(); }
+      function updateshowframe() { $("framesettings").hidden = !$("showframe").checked; update(); }
       function updatemaxcolors() {
          var val = parseInt($("maxcolors").value);
          $("maxcolors").value = val >= 1 ? val : 6;
@@ -237,7 +238,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "frame", "omitframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness"];
+      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -270,7 +271,7 @@
          updateside();
          updatencols();
          updatenrows();
-         updateomitframe();
+         updateshowframe();
          updatemaxcolors();
          return !settings.generating;
       }
@@ -874,7 +875,7 @@
             ncols = parseInt($("ncols").value);
             nrows = parseInt($("nrows").value);
          }
-         omitframe = $("omitframe").checked;
+         omitframe = !$("showframe").checked;
          frame = omitframe ? 0 : parseFloat($("frame").value);
          framecorner = parseFloat($("framecorner").value);
          rad = parseFloat($("cradius").value);
@@ -1048,102 +1049,93 @@
       }
    </script>
    <style>
+      main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.5em 3em; }
+      main > :first-child { min-width: min(28em, 100%); }
+      .setting, .downloads { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25em 0.75em; }
+      .setting { min-height: 1.9em; }
+      .setting > :first-child { width: 11em; }
+      .setting[hidden] { display: none; }
+      #framerow { align-items: baseline; }
+      #framerow label { line-height: 1.9em; }
+      #framesettings label { display: block; }
+      #puzzlecontainer { display: block; margin-bottom: 1em; }
       #seed:read-only { background: #eee; color: #555; }
    </style>
 </head>
 
 
 <body onload="if (loadsettings()) { generate(); }" onchange="savesettings();">
-   <table>
-      <tr>
-         <td>Seed:</td>
-         <td><input id="seed" type="text" value="0" onchange="updateseed()" /></td>
-         <td><label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Randomize</label></td>
-      </tr>
-      <tr>
-         <td>Shape:</td>
-         <td>
+   <main>
+      <section>
+         <div class="setting">
+            <label for="seed">Seed:</label>
+            <input id="seed" type="text" value="0" size="10" onchange="updateseed()" />
+            <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Randomize</label>
+         </div>
+         <div class="setting">
+            <label for="shape">Shape:</label>
             <select id="shape" onchange="updateshape()">
                <option value="rectangle">Rectangle</option>
                <option value="hexagon">Hexagon</option>
             </select>
-         </td>
-         <td></td>
-      </tr>
-      <tr id="siderow" hidden>
-         <td>Circles per side:</td>
-         <td><input id="_side" type="text" value="12" onchange="update_side()" /></td>
-         <td><input id="side" type="range" value="12" min="2" max="140" step="1" onchange="updateside()" /></td>
-      </tr>
-      <tr id="ncolsrow">
-         <td>Circles per row:</td>
-         <td><input id="_ncols" type="text" value="20" onchange="update_ncols()" /></td>
-         <td><input id="ncols" type="range" value="20" min="2" max="250" step="1" onchange="updatencols()" /></td>
-      </tr>
-      <tr id="nrowsrow">
-         <td>Rows:</td>
-         <td><input id="_nrows" type="text" value="20" onchange="update_nrows()" /></td>
-         <td><input id="nrows" type="range" value="20" min="2" max="250" step="1" onchange="updatenrows()" /></td>
-      </tr>
-      <tr>
-         <td>Circle Radius:</td>
-         <td><input id="cradius" type="text" value="6.0" size="4" onchange="update()" /> mm</td>
-         <td></td>
-      </tr>
-      <tr>
-         <td>Frame size:</td>
-         <td><input id="frame" type="text" value="6.0" size="4" onchange="update()" /> mm</td>
-         <td><label><input id="omitframe" type="checkbox" onchange="updateomitframe(); draw();" /> Omit frame</label></td>
-      </tr>
-      <tr>
-         <td>Frame corner radius:</td>
-         <td><input id="framecorner" type="text" value="4.0" size="4" onchange="update()" /> mm</td>
-         <td></td>
-      </tr>
-      <tr>
-         <td>Minimum piece size:</td>
-         <td><input id="minpsize" type="text" value="4" size="4" onchange="update()" /> tiles</td>
-         <td></td>
-      </tr>
-      <tr>
-         <td>Maximum piece size:</td>
-         <td><input id="maxpsize" type="text" value="50" size="4" onchange="update()" /> tiles</td>
-         <td></td>
-      </tr>
-      <tr>
-         <td><label><input id="limitcolors" type="checkbox" onchange="updatemaxcolors(); recolor();" /> Limited colors</label></td>
-         <td><input id="maxcolors" type="text" value="6" size="4" onchange="updatemaxcolors(); recolor();" hidden /></td>
-         <td></td>
-      </tr>
-      <tr>
-         <td>Cutout line thickness:</td>
-         <td><input id="thickness" type="text" value="1.0" size="4" onchange="update()" /> mm</td>
-         <td></td>
-      </tr>
-      <tr>
-        <td>Jigsaw size: <label id="width">w</label> x <label id="height">h</label> mm,</td>
-	<td> <label id="piececount">0</label> pieces</td>
-      </tr>
-
-      <tr>
-         <td><button onclick="generate()">Generate Jigsaw</button></td>
-      </tr>
-   </table>
-   <svg id="puzzlecontainer" overflow="visible">
-      <!-- <path id="puzzlepath" fill="none" stroke="Black"></path> -->
-   </svg>
-   <table>
-      <tr>
-         <td>Download SVG:</td>
-         <td>
+         </div>
+         <div class="setting" id="siderow" hidden>
+            <label for="_side">Circles per side:</label>
+            <input id="_side" type="text" value="12" size="10" onchange="update_side()" />
+            <input id="side" type="range" value="12" min="2" max="140" step="1" aria-label="Circles per side" onchange="updateside()" />
+         </div>
+         <div class="setting" id="ncolsrow">
+            <label for="_ncols">Circles per row:</label>
+            <input id="_ncols" type="text" value="20" size="10" onchange="update_ncols()" />
+            <input id="ncols" type="range" value="20" min="2" max="250" step="1" aria-label="Circles per row" onchange="updatencols()" />
+         </div>
+         <div class="setting" id="nrowsrow">
+            <label for="_nrows">Rows:</label>
+            <input id="_nrows" type="text" value="20" size="10" onchange="update_nrows()" />
+            <input id="nrows" type="range" value="20" min="2" max="250" step="1" aria-label="Rows" onchange="updatenrows()" />
+         </div>
+         <div class="setting">
+            <label for="cradius">Circle radius:</label>
+            <span><input id="cradius" type="text" value="6.0" size="4" onchange="update()" /> mm</span>
+         </div>
+         <div class="setting" id="framerow">
+            <label><input id="showframe" type="checkbox" checked onchange="updateshowframe(); draw();" /> Add frame</label>
+            <div id="framesettings">
+               <label>size: <input id="frame" type="text" value="6.0" size="4" aria-label="Frame size" onchange="update()" /> mm</label>
+               <label>corner radius: <input id="framecorner" type="text" value="4.0" size="4" aria-label="Frame corner radius" onchange="update()" /> mm</label>
+            </div>
+         </div>
+         <div class="setting">
+            <label for="minpsize">Minimum piece size:</label>
+            <span><input id="minpsize" type="text" value="4" size="4" onchange="update()" /> tiles</span>
+         </div>
+         <div class="setting">
+            <label for="maxpsize">Maximum piece size:</label>
+            <span><input id="maxpsize" type="text" value="50" size="4" onchange="update()" /> tiles</span>
+         </div>
+         <div class="setting">
+            <label><input id="limitcolors" type="checkbox" onchange="updatemaxcolors(); recolor();" /> Limited colors</label>
+            <input id="maxcolors" type="text" value="6" size="4" aria-label="Number of colors" onchange="updatemaxcolors(); recolor();" hidden />
+         </div>
+         <div class="setting">
+            <label for="thickness">Cutout line thickness:</label>
+            <span><input id="thickness" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
+         </div>
+         <p>Jigsaw size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span> pieces</p>
+         <button onclick="generate()">Generate Jigsaw</button>
+      </section>
+      <section>
+         <svg id="puzzlecontainer" overflow="visible"></svg>
+         <div class="downloads">
+            Download SVG:
             <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
             <button onclick="savesvg(1)" title="Shared edges are drawn only once">Non-overlapping</button>
             <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Single path</button>
             <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
             <button onclick="savesvg(4)" title="Colored pieces, as shown above">Color</button>
-         </td>
-      </tr>
-   </table>
+         </div>
+      </section>
+   </main>
 </body>
 
 </html>
