@@ -8,7 +8,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, thickness;
+      var hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, thickness;
       var jig;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -19,6 +19,14 @@
       function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
       function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
       function updateomitframe() { $("frame").disabled = $("framecorner").disabled = $("omitframe").checked; update(); }
+      function updateshape() {
+         var ishexagon = $("shape").value == "hexagon";
+         $("siderow").hidden = !ishexagon;
+         $("ncolsrow").hidden = $("nrowsrow").hidden = ishexagon;
+         update();
+      }
+      function updateside() { $("_side").value = $("side").value; update(); }
+      function update_side() { var val = parseInt($("_side").value); if (!isNaN(val)) { $("side").value = val; } updateside(); }
       function updatencols() { $("_ncols").value = $("ncols").value; update(); }
       function updatenrows() { $("_nrows").value = $("nrows").value; update(); }
       function update_ncols() { var val = parseInt($("_ncols").value); if (!isNaN(val)) { $("ncols").value = val; } updatencols(); }
@@ -99,13 +107,15 @@
       // Alternate rows are offset by half a circle, so x counts half circles and y counts pairs of rows:
       // even x is in the upper row of the pair, and odd x is in the lower one.
       class TileGrid {
-         constructor(ncols, nrows) {
+         constructor(ncols, nrows, hexagonal) {
             this.nrows = nrows;
+            this.hexagonal = hexagonal;
             this.width = 2 * ncols;
             this.height = Math.ceil(nrows / 2);
             this.owners = new Array(this.width * this.height).fill(null);
             this.visited = this.owners.map((o, index) => !this.istilevalid(this.tileat(index)));
-            this._nunvisited = ncols * nrows;
+            this.ntiles = this.visited.filter(v => !v).length;
+            this._nunvisited = this.ntiles;
          }
 
          tileat(index) {
@@ -125,7 +135,17 @@
          }
 
          istilevalid(v) {
-            return (v.x >= 0 && v.x < this.width && v.y >= 0 && 2 * v.y + v.x % 2 < this.nrows);
+            var row = 2 * v.y + v.x % 2;
+            if (v.x < 0 || v.x >= this.width || v.y < 0 || row >= this.nrows) {
+               return false;
+            }
+            if (this.hexagonal) {
+               var middle = (this.nrows - 1) / 2;
+               var indent = Math.abs(row - middle);
+               var x = v.x - hexagonshift(this.nrows);
+               return x >= indent && x <= 2 * (this.nrows - 1) - indent;
+            }
+            return true;
          }
 
          istilevisited(v) {
@@ -165,7 +185,7 @@
       }
 
       class HexArc {
-         constructor(gcx, gcy, rad, offs, sextant, sign) {
+         constructor(gcx, gcy, rad, origin, sextant, sign) {
             const sin60 = 0.86602540378443864676372317075294;
             const cos60 = 0.5;
             var rcos = rad * cos60;
@@ -173,8 +193,8 @@
             var increments = [[rad, 0], [rcos, -rsin], [-rcos, -rsin], [-rad, 0], [-rcos, rsin], [rcos, rsin], [rad, 0]];
 
 
-            this._cpx = gcx * rad + rad + offs;
-            this._cpy = gcy * 4 * rsin + rad + offs + (2 * rsin * (Math.abs(gcx) % 2));
+            this._cpx = gcx * rad + rad + origin.x;
+            this._cpy = gcy * 4 * rsin + rad + origin.y + (2 * rsin * (Math.abs(gcx) % 2));
             this._sextant = sextant;
             this._rad = rad;
             this._sign = sign
@@ -211,7 +231,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["seed", "randomize", "ncols", "nrows", "cradius", "frame", "omitframe", "framecorner", "minpsize", "maxpsize", "thickness"];
+      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "frame", "omitframe", "framecorner", "minpsize", "maxpsize", "thickness"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -240,6 +260,8 @@
             $(id)[$(id).type == "checkbox" ? "checked" : "value"] = settings[id];
          });
          updaterandomize();
+         updateshape();
+         updateside();
          updatencols();
          updatenrows();
          updateomitframe();
@@ -291,10 +313,11 @@
       }
 
       class CircleFractalJigsaw {
-         constructor(ncols, nrows, minpiecelen, maxpiecelen) {
+         constructor(ncols, nrows, minpiecelen, maxpiecelen, hexagonal = false) {
+            this.hexagonal = hexagonal;
             this.ncols = ncols;
             this.nrows = nrows;
-            this.grid = new TileGrid(ncols, nrows)
+            this.grid = new TileGrid(ncols, nrows, hexagonal)
             this.pieces = [];
             this.maxpiecelen = maxpiecelen;
             this.minpiecelen = minpiecelen;
@@ -325,6 +348,15 @@
                }
             });
             return pcs;
+         }
+
+         // Where the grid starts, given the space around the puzzle.
+         origin(border, crad, corner = framecorner) {
+            if (!this.hexagonal) {
+               return { x: border, y: border };
+            }
+            var spare = getwidth(crad, border, this, corner) - 2 * this.ncols * crad;
+            return { x: spare / 2 - hexagonshift(this.nrows) * crad, y: border };
          }
 
          createpiece() {
@@ -483,7 +515,7 @@
          }
 
          fixsmallpieces() {
-            var moves = 20 * this.ncols * this.nrows;
+            var moves = 20 * this.grid.ntiles;
             var small;
             while (moves-- > 0 && (small = this.pieces.find(p => p.length < this.minpiecelen))) {
                if (this.mergepiece(small, this.maxpiecelen)) {
@@ -505,11 +537,11 @@
             });
          }
 
-         static piecearcs(tiles, rad, border) {
+         static piecearcs(tiles, rad, origin) {
             var arcs = [];
             if (tiles.length == 1) {
                for (var s = 5; s >= 0; s--) {
-                  arcs.push(new HexArc(tiles[0].x, tiles[0].y, rad, border, s, 1));
+                  arcs.push(new HexArc(tiles[0].x, tiles[0].y, rad, origin, s, 1));
                }
                return arcs;
             }
@@ -522,11 +554,11 @@
                   }
                }
             });
-            CircleFractalJigsaw.addarcs(connections[0], connections, arcs, rad, border, true);
+            CircleFractalJigsaw.addarcs(connections[0], connections, arcs, rad, origin, true);
             return arcs;
          }
 
-         static addarcs(con, connections, arcs, rad, border, first) {
+         static addarcs(con, connections, arcs, rad, origin, first) {
 
             //console.log("Enter addarcs");
             if (Math.abs(con.p1.x) % 2) {
@@ -545,7 +577,7 @@
             }
 
             //console.log("entry sextant " + (con.sextant + 4) % 6 + "con sextant " + con.sextant);
-            arcs.push(new HexArc(con.p1.x + inarcincs[con.sextant][0], con.p1.y + inarcincs[con.sextant][1], rad, border, (con.sextant + 4) % 6, 0));
+            arcs.push(new HexArc(con.p1.x + inarcincs[con.sextant][0], con.p1.y + inarcincs[con.sextant][1], rad, origin, (con.sextant + 4) % 6, 0));
 
             for (var i = 0; i < 4; i++) {
                var s = (con.sextant + 1 - i);
@@ -557,14 +589,14 @@
                var pct = DiagonalConnection.FromPointAndSextant(con.p2, s);
                if (connections.find(c => c.eq(pct))) {
                   //console.log("addarcs 1");
-                  CircleFractalJigsaw.addarcs(pct, connections, arcs, rad, border, false);
+                  CircleFractalJigsaw.addarcs(pct, connections, arcs, rad, origin, false);
                   i++;
                } else {
-                  arcs.push(new HexArc(con.p2.x, con.p2.y, rad, border, s, 1));
+                  arcs.push(new HexArc(con.p2.x, con.p2.y, rad, origin, s, 1));
                }
             }
             //console.log("exit sextant " + (con.sextant + 1) % 6 + "con sextant " + con.sextant);
-            arcs.push(new HexArc(con.p1.x + outarcincs[con.sextant][0], con.p1.y + outarcincs[con.sextant][1], rad, border, (con.sextant + 1) % 6, 0));
+            arcs.push(new HexArc(con.p1.x + outarcincs[con.sextant][0], con.p1.y + outarcincs[con.sextant][1], rad, origin, (con.sextant + 1) % 6, 0));
 
             if (first) {
                for (var i = 0; i < 4; i++) {
@@ -576,10 +608,10 @@
                   var pct = DiagonalConnection.FromPointAndSextant(con.p1, q);
 
                   if (connections.find(c => c.eq(pct))) {
-                     CircleFractalJigsaw.addarcs(pct, connections, arcs, rad, border, false);
+                     CircleFractalJigsaw.addarcs(pct, connections, arcs, rad, origin, false);
                      i++;
                   } else {
-                     arcs.push(new HexArc(con.p1.x, con.p1.y, rad, border, q, 1));
+                     arcs.push(new HexArc(con.p1.x, con.p1.y, rad, origin, q, 1));
                   }
                }
             }
@@ -587,13 +619,13 @@
          }
 
          exportsvg(border, crad) {
-            var width = getwidth(crad, border, this.ncols);
-            var height = getheight(crad, border, this.nrows);
+            var width = getwidth(crad, border, this);
+            var height = getheight(crad, border, this);
 
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg baseProfile=\"full\" height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:ev=\"http://www.w3.org/2001/xml-events\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs />"
 
             this.pieces.forEach((p) => {
-               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, this.origin(border, crad));
                data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"M" + arcs[0].sp.x + "," + arcs[0].sp.y + " ";
                arcs.forEach((a) => {
                   data += "A " + crad + " " + crad + " 0 0," + a.sign + " " + a.ep.x + " " + a.ep.y + " ";
@@ -605,14 +637,14 @@
             return data;
          }
          exportsvg_nooverlap_singlepath(border, crad) {
-            var width = getwidth(crad, border, this.ncols);
-            var height = getheight(crad, border, this.nrows);
+            var width = getwidth(crad, border, this);
+            var height = getheight(crad, border, this);
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg baseProfile=\"full\" height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:ev=\"http://www.w3.org/2001/xml-events\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs />"
             var allarcs = [];
             data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"";
             var currentlocation = new Tile(-1, -1);
             this.pieces.forEach((p) => {
-               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, this.origin(border, crad));
                arcs.forEach((a) => {
                   if (!allarcs.find(na => na.eq(a))) {
                      allarcs.push(a);
@@ -631,14 +663,14 @@
          }
 
          exportsvg_nooverlap(border, crad) {
-            var width = getwidth(crad, border, this.ncols);
-            var height = getheight(crad, border, this.nrows);
+            var width = getwidth(crad, border, this);
+            var height = getheight(crad, border, this);
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg baseProfile=\"full\" height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:ev=\"http://www.w3.org/2001/xml-events\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs />"
             var allarcs = [];
             var path = "";
             this.pieces.forEach((p) => {
                var inpath = false;
-               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, this.origin(border, crad));
                arcs.forEach((a) => {
                   if (allarcs.find(na => na.eq(a))) {
                      if (inpath) {
@@ -666,7 +698,7 @@
          }
 
          // The outline of the whole puzzle, including the gaps between neighboring circles along its edge.
-         rimarcs(rad, border) {
+         rimarcs(rad, origin) {
             var arcs = new Map();
             var key = (p) => p.x.toFixed(3) + "," + p.y.toFixed(3);
             var isfilled = (v, s) => this.grid.istilevalid(DiagonalConnection.FromPointAndSextant(v, s % 6).p2);
@@ -676,7 +708,7 @@
                   var inside = this.grid.istilevalid(v);
                   for (var s = 0; s < 6; s++) {
                      if (isfilled(v, s) != inside && isfilled(v, s + 1) != inside) {
-                        var arc = new HexArc(x, y, rad, border, s, inside ? 1 : 0);
+                        var arc = new HexArc(x, y, rad, origin, s, inside ? 1 : 0);
                         arcs.set(key(arc.sp), arc);
                      }
                   }
@@ -709,12 +741,14 @@
          exportsvg_cutout(border, crad, thickness) {
             var solid = (path) => "<path fill=\"black\" fill-rule=\"evenodd\" stroke=\"none\" d=\"" + path + "\"></path>";
             var margin = border + thickness / 2;
-            var width = getwidth(crad, margin, this.ncols);
-            var height = getheight(crad, margin, this.nrows);
+            var outercorner = framecorner > 0 ? framecorner + thickness / 2 : 0;
+            var width = getwidth(crad, margin, this, outercorner);
+            var height = getheight(crad, margin, this);
+            var origin = this.origin(margin, crad, outercorner);
 
-            var lines = CircleFractalJigsaw.offsetpath(this.rimarcs(crad, margin), crad, thickness / 2);
+            var lines = CircleFractalJigsaw.offsetpath(this.rimarcs(crad, origin), crad, thickness / 2);
             this.pieces.forEach((p) => {
-               lines += CircleFractalJigsaw.offsetpath(CircleFractalJigsaw.piecearcs(p, crad, margin), crad, -thickness / 2);
+               lines += CircleFractalJigsaw.offsetpath(CircleFractalJigsaw.piecearcs(p, crad, origin), crad, -thickness / 2);
             });
 
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\">";
@@ -723,7 +757,7 @@
                var innercorner = Math.max(0, framecorner - thickness / 2);
                // The outer corners stay square, so that cutting out the shape trims the frame's rounded corners.
                data += solid(roundedrect(0, 0, width, height, 0) + " "
-                  + roundedrect(thickness, thickness, width - 2 * thickness, height - 2 * thickness, innercorner));
+                  + frameoutline(this, width, height, thickness, innercorner));
             }
             return data + "</svg>";
          }
@@ -732,7 +766,7 @@
 
             var data = "";
             this.pieces.forEach((p) => {
-               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, this.origin(border, crad));
                data += "M" + arcs[0].sp.x + "," + arcs[0].sp.y + " ";
                arcs.forEach((a) => {
                   data += "A " + crad + " " + crad + " 0 0," + a.sign + " " + a.ep.x + " " + a.ep.y + " ";
@@ -746,7 +780,7 @@
             var data = "";
             this.pieces.forEach((p) => {
                var data = ""
-               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, this.origin(border, crad));
                data += "M" + arcs[0].sp.x + "," + arcs[0].sp.y + " ";
                arcs.forEach((a) => {
                   data += "A " + crad + " " + crad + " 0 0," + a.sign + " " + a.ep.x + " " + a.ep.y + " ";
@@ -762,7 +796,7 @@
             this.grid.visited.forEach((o, index) => {
                var v = this.grid.tileat(index);
                if (this.grid.istilevalid(v)) {
-                  centers.push(new HexArc(v.x, v.y, rad, border, 0, 1).cp);
+                  centers.push(new HexArc(v.x, v.y, crad, this.origin(border, crad), 0, 1).cp);
                }
             });
             return centers;
@@ -807,8 +841,13 @@
 
       function parse_input() {
          seed = parseInt($("seed").value);
-         ncols = parseInt($("ncols").value);
-         nrows = parseInt($("nrows").value);
+         hexagonal = $("shape").value == "hexagon";
+         if (hexagonal) {
+            ncols = nrows = 2 * parseInt($("side").value) - 1;
+         } else {
+            ncols = parseInt($("ncols").value);
+            nrows = parseInt($("nrows").value);
+         }
          omitframe = $("omitframe").checked;
          frame = omitframe ? 0 : parseFloat($("frame").value);
          framecorner = parseFloat($("framecorner").value);
@@ -821,12 +860,13 @@
 
       function update() {
          parse_input();
-         $("width").innerHTML = Math.round(getwidth(rad, frame, ncols));
-         $("height").innerHTML = Math.round(getheight(rad, frame, nrows));
+         $("width").innerHTML = Math.round(getwidth(rad, frame, { hexagonal, ncols, nrows }));
+         $("height").innerHTML = Math.round(getheight(rad, frame, { hexagonal, ncols, nrows }));
       }
       // Uses the settings stored with the jigsaw, since the inputs may have changed since it was generated.
       function svgfilename(type) {
-         return "hex-jigsaw-" + jig.nrows + "x" + jig.ncols + "-" + jig.seed + "-" + type + ".svg";
+         var size = jig.hexagonal ? "hex" + (jig.ncols + 1) / 2 : jig.nrows + "x" + jig.ncols;
+         return "hex-jigsaw-" + size + "-" + jig.seed + "-" + type + ".svg";
       }
 
       function savesvg(mode) {
@@ -853,13 +893,28 @@
 
       }
 
-      function getwidth(crad, border, ncols) {
-         return (2 * ncols + 1) * crad + 2 * border;
+      // The rows of a hexagon only line up with the grid if its middle row is an even one, so otherwise it
+      // starts half a circle further along.
+      function hexagonshift(nrows) {
+         return ((nrows - 1) / 2) % 2;
       }
 
-      function getheight(crad, border, nrows) {
+      // A board is anything with hexagonal, ncols, and nrows. Hexagons lie with flat sides at the top and bottom.
+      function getwidth(crad, border, board, corner = framecorner) {
+         if (!board.hexagonal) {
+            return (2 * board.ncols + 1) * crad + 2 * border;
+         }
+         if (omitframe) {
+            return 2 * board.ncols * crad + 2 * border;
+         }
+         var apothem = getheight(crad, border, board) / 2;
+         var pointtocenter = 2 * apothem / Math.sqrt(3);
+         return 2 * (pointtocenter - Math.min(corner, apothem) * (2 / Math.sqrt(3) - 1));
+      }
+
+      function getheight(crad, border, board) {
          const sin60 = 0.86602540378443864676372317075294;
-         return 2 * crad + (nrows - 1) * 2 * crad * sin60 + 2 * border;
+         return 2 * crad + (board.nrows - 1) * 2 * crad * sin60 + 2 * border;
       }
 
       function framepath(border, crad) {
@@ -867,7 +922,28 @@
       }
 
       function createframe(border, crad) {
-         return roundedrect(0, 0, getwidth(crad, border, jig.ncols), getheight(crad, border, jig.nrows), framecorner);
+         return frameoutline(jig, getwidth(crad, border, jig), getheight(crad, border, jig), 0, framecorner);
+      }
+
+      function frameoutline(board, width, height, inset, corner) {
+         if (board.hexagonal) {
+            return roundedhexagon(width / 2, height / 2, height / 2 - inset, corner);
+         }
+         return roundedrect(inset, inset, width - 2 * inset, height - 2 * inset, corner);
+      }
+
+      function roundedhexagon(cx, cy, apothem, corner) {
+         var radius = Math.min(corner, apothem);
+         var side = 2 * apothem / Math.sqrt(3);
+         var points = [0, 1, 2, 3, 4, 5].map(i => [cx + side * Math.cos(i * Math.PI / 3), cy + side * Math.sin(i * Math.PI / 3)]);
+         var trim = radius / Math.sqrt(3) / side;
+         var towards = (p, q) => (p[0] + (q[0] - p[0]) * trim) + " " + (p[1] + (q[1] - p[1]) * trim);
+         return points.map((p, i) => {
+            var before = points[(i + 5) % 6];
+            var after = points[(i + 1) % 6];
+            return (i == 0 ? "M" : "L ") + towards(p, before) + " "
+               + (radius > 0 ? "A " + radius + " " + radius + " 0 0,1 " + towards(p, after) + " " : "");
+         }).join("") + "Z";
       }
 
       function roundedrect(x, y, width, height, corner) {
@@ -889,7 +965,7 @@
          }
          savesettings(true);
          parse_input();
-         jig = new CircleFractalJigsaw(ncols, nrows, minp, maxp);
+         jig = new CircleFractalJigsaw(ncols, nrows, minp, maxp, hexagonal);
          jig.seed = seed;
 
          jig.generate();
@@ -899,8 +975,8 @@
       }
 
       function draw() {
-         $("puzzlecontainer").setAttribute("width", getwidth(rad, frame, jig.ncols));
-         $("puzzlecontainer").setAttribute("height", getheight(rad, frame, jig.nrows));
+         $("puzzlecontainer").setAttribute("width", getwidth(rad, frame, jig));
+         $("puzzlecontainer").setAttribute("height", getheight(rad, frame, jig));
 
          while ($("puzzlecontainer").firstChild) {
             $("puzzlecontainer").removeChild($("puzzlecontainer").firstChild);
@@ -947,11 +1023,26 @@
          <td><label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Randomize</label></td>
       </tr>
       <tr>
+         <td>Shape:</td>
+         <td>
+            <select id="shape" onchange="updateshape()">
+               <option value="rectangle">Rectangle</option>
+               <option value="hexagon">Hexagon</option>
+            </select>
+         </td>
+         <td></td>
+      </tr>
+      <tr id="siderow" hidden>
+         <td>Circles per side:</td>
+         <td><input id="_side" type="text" value="12" onchange="update_side()" /></td>
+         <td><input id="side" type="range" value="12" min="2" max="140" step="1" onchange="updateside()" /></td>
+      </tr>
+      <tr id="ncolsrow">
          <td>Circles per row:</td>
          <td><input id="_ncols" type="text" value="20" onchange="update_ncols()" /></td>
          <td><input id="ncols" type="range" value="20" min="2" max="250" step="1" onchange="updatencols()" /></td>
       </tr>
-      <tr>
+      <tr id="nrowsrow">
          <td>Rows:</td>
          <td><input id="_nrows" type="text" value="20" onchange="update_nrows()" /></td>
          <td><input id="nrows" type="range" value="20" min="2" max="250" step="1" onchange="updatenrows()" /></td>
