@@ -101,6 +101,7 @@
             this.ncol = ncol;
             this.visited = new Array(this.ncol * this.nrow).fill(false);
             this._nunvisited = this.ncol * this.nrow;
+            this.owners = new Array(this.ncol * this.nrow).fill(null);
          }
 
          randomemptytile() {
@@ -117,10 +118,6 @@
             return new Tile(x, y);
          }
 
-         reset() {
-            this.visited.fill(false);
-            this._nunvisited = this.ncol * this.nrow;
-         }
          istilevalid(v) {
             return (v.x >= 0 && v.x < this.nrow && v.y >= 0 && v.y < this.ncol);
          }
@@ -134,6 +131,21 @@
                this.visited[v.y * this.nrow + v.x] = true;
                this._nunvisited--;
             }
+         }
+
+         unvisittile(v) {
+            if (this.visited[v.y * this.nrow + v.x]) {
+               this.visited[v.y * this.nrow + v.x] = false;
+               this._nunvisited++;
+            }
+         }
+
+         getowner(v) {
+            return this.owners[v.y * this.nrow + v.x];
+         }
+
+         setowner(v, piece) {
+            this.owners[v.y * this.nrow + v.x] = piece;
          }
 
          get nunvisited() {
@@ -231,7 +243,6 @@
 
          createpiece() {
             var mytiles = new Array();
-            var myconnections = new Array();
             var targetpiecelen = Math.round(uniform(this.minpiecelen, this.maxpiecelen));
             var vi = this.grid.randomemptytile();
             mytiles.push(vi);
@@ -244,41 +255,189 @@
                   break;
                }
                var chosenconnection = possibleconnections[Math.floor(uniform(0, possibleconnections.length))];
-               myconnections.push(chosenconnection);
                mytiles.push(chosenconnection.p2);
                this.grid.visittile(chosenconnection.p2);
             }
 
-            if (mytiles.length >= this.minpiecelen) {
-               this.pieces.push(myconnections);
-            }
+            this.pieces.push(mytiles);
+            mytiles.forEach((v) => { this.grid.setowner(v, mytiles); });
          }
 
-         fillholes() {
-            var filled = false;
-            this.pieces = this.pieces.sort((a, b) => a.length - b.length);
-            this.pieces.forEach((p) => {
-               var tiles = [p[0].p1];
-               p.forEach((con) => {
-                  tiles.push(con.p2);
-               });
-               tiles.forEach((v) => {
-                  var possibleconnections = this.possibleconnections([v],tiles);
-                  if (possibleconnections.length) {
-                     possibleconnections = possibleconnections.filter(function (ele) {
-                        return !Boolean(tiles.find(vf => vf.eq(ele.p2)));
-                     });
-                     possibleconnections.forEach((pc) => {
-                        p.push(pc);
-                        tiles.push(pc.p2);
-                        filled = true;
-                        this.grid.visittile(pc.p2);
-                     });
+         neighbors(v) {
+            var tiles = [];
+            for (var i = 0; i < 6; i++) {
+               var t = DiagonalConnection.FromPointAndSextant(v, i).p2;
+               if (this.grid.istilevalid(t)) {
+                  tiles.push(t);
+               }
+            }
+            return tiles;
+         }
+
+         claim(piece, tiles) {
+            tiles.forEach((v) => {
+               piece.push(v);
+               this.grid.setowner(v, piece);
+            });
+         }
+
+         // Maps each piece bordering this one to the number of places where they touch.
+         borders(piece) {
+            var touching = new Map();
+            piece.forEach((v) => {
+               this.neighbors(v).forEach((t) => {
+                  var other = this.grid.getowner(t);
+                  if (other !== piece) {
+                     touching.set(other, (touching.get(other) || 0) + 1);
                   }
                });
-
             });
-            return filled;
+            return touching;
+         }
+
+         // Joining pieces that touch in more than one place would close a loop, which has no single outline.
+         mergepiece(small, maxlen) {
+            var best = null;
+            this.borders(small).forEach((touching, piece) => {
+               if (touching == 1 && piece.length + small.length <= maxlen && (!best || piece.length < best.length)) {
+                  best = piece;
+               }
+            });
+            if (best) {
+               this.claim(best, small);
+               this.pieces.splice(this.pieces.indexOf(small), 1);
+            }
+            return Boolean(best);
+         }
+
+         // Finds every way to cut a piece in two so that one part touches the small piece exactly once.
+         findcuts(small, piece, touching) {
+            var nodes = [{ tile: piece[0], parent: null }];
+            for (var i = 0; i < nodes.length; i++) {
+               var node = nodes[i];
+               node.size = 1;
+               node.touching = 0;
+               this.neighbors(node.tile).forEach((t) => {
+                  var owner = this.grid.getowner(t);
+                  if (owner === small) {
+                     node.touching++;
+                  } else if (owner === piece && !(node.parent && node.parent.tile.eq(t))) {
+                     nodes.push({ tile: t, parent: node });
+                  }
+               });
+            }
+
+            var cuts = [];
+            for (var i = nodes.length - 1; i > 0; i--) {
+               var node = nodes[i];
+               node.parent.size += node.size;
+               node.parent.touching += node.touching;
+               if (node.touching == 1) {
+                  cuts.push({ piece: piece, nodes: nodes, at: node, takebranch: true, taken: node.size });
+               }
+               if (touching - node.touching == 1) {
+                  cuts.push({ piece: piece, nodes: nodes, at: node, takebranch: false, taken: piece.length - node.size });
+               }
+            }
+            return cuts;
+         }
+
+         // Moves part of a neighboring piece to the small one. A partial cut leaves one of the two too small,
+         // which still helps because the problem has moved somewhere it may be easier to solve.
+         recutpiece(small) {
+            var good = [];
+            var partial = [];
+            this.borders(small).forEach((touching, piece) => {
+               this.findcuts(small, piece, touching).forEach((cut) => {
+                  var grown = small.length + cut.taken;
+                  var left = piece.length - cut.taken;
+                  if (grown <= this.maxpiecelen) {
+                     if (grown >= this.minpiecelen && left >= this.minpiecelen) {
+                        good.push(cut);
+                     } else if (grown >= this.minpiecelen || left >= this.minpiecelen) {
+                        partial.push(cut);
+                     }
+                  }
+               });
+            });
+            var cuts = good.length ? good : partial;
+            if (cuts.length == 0) {
+               return false;
+            }
+
+            var cut = cuts[Math.floor(uniform(0, cuts.length))];
+            var branch = new Set([cut.at]);
+            cut.nodes.forEach((node) => {
+               if (branch.has(node.parent)) {
+                  branch.add(node);
+               }
+            });
+            var taken = cut.nodes.filter(n => branch.has(n) == cut.takebranch).map(n => n.tile);
+            var left = cut.nodes.filter(n => branch.has(n) != cut.takebranch).map(n => n.tile);
+            cut.piece.length = 0;
+            this.claim(cut.piece, left);
+            this.claim(small, taken);
+            return true;
+         }
+
+         // Dissolves a piece and one of its neighbors, and grows new pieces in their place.
+         regrow(piece) {
+            var around = Array.from(this.borders(piece).keys());
+            if (around.length == 0) {
+               return false;
+            }
+            [piece, around[Math.floor(uniform(0, around.length))]].forEach((p) => {
+               this.pieces.splice(this.pieces.indexOf(p), 1);
+               p.forEach((v) => { this.grid.unvisittile(v); });
+            });
+            while (this.grid.nunvisited) {
+               this.createpiece();
+            }
+            return true;
+         }
+
+         fixsmallpieces() {
+            var moves = 20 * this.ncols * this.nrows;
+            var small;
+            while (moves-- > 0 && (small = this.pieces.find(p => p.length < this.minpiecelen))) {
+               if (this.mergepiece(small, this.maxpiecelen)) {
+                  continue;
+               }
+               // Two pieces can end up trading the same tiles forever, so sometimes start them over instead.
+               if (random() > 0.1 && this.recutpiece(small)) {
+                  continue;
+               }
+               if (!this.regrow(small)) {
+                  break;
+               }
+            }
+
+            this.pieces.filter(p => p.length < this.minpiecelen).forEach((p) => {
+               if (p.length < this.minpiecelen) {
+                  this.mergepiece(p, Infinity);
+               }
+            });
+         }
+
+         static piecearcs(tiles, rad, border) {
+            var arcs = [];
+            if (tiles.length == 1) {
+               for (var s = 5; s >= 0; s--) {
+                  arcs.push(new HexArc(tiles[0].x, tiles[0].y, rad, border, s, 1));
+               }
+               return arcs;
+            }
+            var connections = [];
+            tiles.forEach((v) => {
+               for (var s = 0; s < 3; s++) {
+                  var con = DiagonalConnection.FromPointAndSextant(v, s);
+                  if (tiles.find(t => t.eq(con.p2))) {
+                     connections.push(con);
+                  }
+               }
+            });
+            CircleFractalJigsaw.addarcs(connections[0], connections, arcs, rad, border, true);
+            return arcs;
          }
 
          static addarcs(con, connections, arcs, rad, border, first) {
@@ -348,15 +507,14 @@
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg baseProfile=\"full\" height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:ev=\"http://www.w3.org/2001/xml-events\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><defs />"
 
             this.pieces.forEach((p) => {
-               var arcs = [];
-               CircleFractalJigsaw.addarcs(p[0], p, arcs, crad, border, true);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
                data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"M" + arcs[0].sp.x + "," + arcs[0].sp.y + " ";
                arcs.forEach((a) => {
                   data += "A " + crad + " " + crad + " 0 0," + a.sign + " " + a.ep.x + " " + a.ep.y + " ";
                });
                data += "Z\"></path>";
             });
-            data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"" + createframe() + "\"></path>";
+            data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"" + createframe(border, crad) + "\"></path>";
             data += "</svg>";
             return data;
          }
@@ -368,8 +526,7 @@
             data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"0.1\" d=\"";
             var currentlocation = new Tile(-1, -1);
             this.pieces.forEach((p) => {
-               var arcs = [];
-               CircleFractalJigsaw.addarcs(p[0], p, arcs, crad, border, true);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
                arcs.forEach((a) => {
                   if (!allarcs.find(na => na.eq(a))) {
                      allarcs.push(a);
@@ -395,8 +552,7 @@
             var path = "";
             this.pieces.forEach((p) => {
                var inpath = false;
-               var arcs = [];
-               CircleFractalJigsaw.addarcs(p[0], p, arcs, crad, border, true);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
                arcs.forEach((a) => {
                   if (allarcs.find(na => na.eq(a))) {
                      if (inpath) {
@@ -427,8 +583,7 @@
 
             var data = "";
             this.pieces.forEach((p) => {
-               var arcs = [];
-               CircleFractalJigsaw.addarcs(p[0], p, arcs, crad, border, true);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
                data += "M" + arcs[0].sp.x + "," + arcs[0].sp.y + " ";
                arcs.forEach((a) => {
                   data += "A " + crad + " " + crad + " 0 0," + a.sign + " " + a.ep.x + " " + a.ep.y + " ";
@@ -442,8 +597,7 @@
             var data = "";
             this.pieces.forEach((p) => {
                var data = ""
-               var arcs = [];
-               CircleFractalJigsaw.addarcs(p[0], p, arcs, crad, border, true);
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, border);
                data += "M" + arcs[0].sp.x + "," + arcs[0].sp.y + " ";
                arcs.forEach((a) => {
                   data += "A " + crad + " " + crad + " 0 0," + a.sign + " " + a.ep.x + " " + a.ep.y + " ";
@@ -469,22 +623,10 @@
             while (this.grid.nunvisited) {
                this.createpiece();
             }
-            this.regenerategrid();
+            this.fixsmallpieces();
          }
          npieces() {
             return this.pieces.length;
-         }
-         regenerategrid() {
-            this.grid.reset()
-            var np = 1;
-            this.pieces.forEach((p) => {
-               p.forEach((c) => {
-                  this.grid.visittile(c.p1);
-                  this.grid.visittile(c.p2);
-
-               });
-               np++;
-            });
          }
 
       }
@@ -583,7 +725,6 @@
          jig = new CircleFractalJigsaw(ncols, nrows/2, minp, maxp);
 
          jig.generate();
-         while(jig.fillholes());
          $("puzzlecontainer").setAttribute("width", getwidth(rad, frame));
          $("puzzlecontainer").setAttribute("height", getheight(rad, frame));
 
@@ -604,7 +745,7 @@
             newpath.setAttribute("d", p);
             newpath.setAttribute("stroke", "black");
             newpath.setAttribute("stroke-width", rad / 20.0);
-            newpath.setAttribute("fill", "#" + Math.floor(uniform(0, 16777216)).toString(16));
+            newpath.setAttribute("fill", "#" + Math.floor(uniform(0, 16777216)).toString(16).padStart(6, "0"));
             $("puzzlecontainer").appendChild(newpath);
          });
          var framedraw = document.createElementNS($("puzzlecontainer").namespaceURI, "path")
