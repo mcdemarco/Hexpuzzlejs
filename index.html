@@ -9,8 +9,10 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, singlepiece, minp, maxp, variability, tabsize, pointed, maxcolors, separation, pieceheight, chamfer, bottomsonly, baseheight;
+      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, fitted, singlepiece, minp, maxp, variability, tabsize, pointed, maxcolors, separation, pieceheight, chamfer, bottomsonly, baseheight;
       var jig, drawnsize;
+      // How wide the frame is at the sides, and at the top and bottom.
+      const noborder = { x: 0, y: 0 };
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
       function rbool() { return random() > 0.5; }
@@ -75,6 +77,12 @@
          if (!isNaN(val)) {
             $(id).value = val;
          }
+         update();
+      }
+
+      function limitsize(input, min, max) {
+         var val = parseFloat(input.value);
+         input.value = isNaN(val) ? input.defaultValue : Math.min(max, Math.max(min, val));
          update();
       }
 
@@ -305,7 +313,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "piecesize", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "minpsize", "maxpsize", "variability", "tabsize", "edgestyle", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "fit", "fitwidth", "fitheight", "cellsize", "piecesize", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "minpsize", "maxpsize", "variability", "tabsize", "edgestyle", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -489,7 +497,8 @@
          exportsvg_cutout(border, crad, separation) {
             var solid = (path) => "<path fill=\"black\" fill-rule=\"evenodd\" stroke=\"none\" d=\"" + path + "\"></path>";
             // Without a frame, the outermost lines need room for their corners.
-            var margin = border + (omitframe ? this.cornerreach(separation / 2) : separation / 2);
+            var outset = omitframe ? this.cornerreach(separation / 2) : separation / 2;
+            var margin = { x: border.x + outset, y: border.y + outset };
             var outercorner = framecorner > 0 ? framecorner + separation / 2 : 0;
             var width = this.width(crad, margin, outercorner);
             var height = this.height(crad, margin);
@@ -703,13 +712,13 @@
          // Hexagons lie with flat sides at the top and bottom.
          width(crad, border, corner = framecorner) {
             if (!this.hexagonal) {
-               return (2 * this.ncols + (straight ? -1 : 1)) * crad + 2 * border;
+               return (2 * this.ncols + (straight ? -1 : 1)) * crad + 2 * border.x;
             }
             if (omitframe && straight) {
-               return 2 * (this.height(crad, 0) / Math.sqrt(3) + border);
+               return 2 * (this.height(crad, noborder) / Math.sqrt(3) + border.x);
             }
             if (omitframe) {
-               return 2 * this.ncols * crad + 2 * border;
+               return 2 * this.ncols * crad + 2 * border.x;
             }
             var apothem = this.height(crad, border) / 2;
             var pointtocenter = 2 * apothem / Math.sqrt(3);
@@ -718,7 +727,7 @@
 
          height(crad, border) {
             const sin60 = 0.86602540378443864676372317075294;
-            return (straight ? 1 : 2) * tilereach(crad) + (this.nrows - 1) * 2 * crad * sin60 + 2 * border;
+            return (straight ? 1 : 2) * tilereach(crad) + (this.nrows - 1) * 2 * crad * sin60 + 2 * border.y;
          }
 
          // How far a line sticks out at its corners, given how far it does along its sides.
@@ -760,9 +769,9 @@
 
          // Where the grid starts, given the space around the puzzle.
          origin(border, crad, corner = framecorner) {
-            var y = border + (straight ? 0.5 : 1) * tilereach(crad) - crad;
+            var y = border.y + (straight ? 0.5 : 1) * tilereach(crad) - crad;
             if (!this.hexagonal) {
-               return { x: border - (straight ? crad : 0), y: y };
+               return { x: border.x - (straight ? crad : 0), y: y };
             }
             var spare = this.width(crad, border, corner) - 2 * this.ncols * crad;
             return { x: spare / 2 - hexagonshift(this.nrows) * crad, y: y };
@@ -974,13 +983,13 @@
          }
 
          trimlines(rad, origin) {
-            var height = this.height(rad, 0);
+            var height = this.height(rad, noborder);
             var y = origin.y + rad + (height - tilereach(rad)) / 2;
             if (this.hexagonal) {
                var x = origin.x + (hexagonshift(this.nrows) + this.ncols) * rad;
                return linesaround(x, y, [1, 3, 5, 7, 9, 11].map(i => [i * Math.PI / 6, height / 2]));
             }
-            var width = this.width(rad, 0);
+            var width = this.width(rad, noborder);
             return linesaround(origin.x + rad + width / 2, y, [0, 1, 2, 3].map(i => [i * Math.PI / 2, (i % 2 ? height : width) / 2]));
          }
 
@@ -1181,15 +1190,15 @@
          }
 
          width(crad, border) {
-            return 2 * this.ncols * crad + 2 * (border - this.trimdepth(crad));
+            return 2 * this.ncols * crad + 2 * (border.x - this.trimdepth(crad));
          }
 
          height(crad, border) {
-            return 2 * this.nrows * crad + 2 * (border - this.trimdepth(crad));
+            return 2 * this.nrows * crad + 2 * (border.y - this.trimdepth(crad));
          }
 
          origin(border, crad) {
-            return { x: border - this.trimdepth(crad), y: border - this.trimdepth(crad) };
+            return { x: border.x - this.trimdepth(crad), y: border.y - this.trimdepth(crad) };
          }
 
          // How much of the outermost tiles is cut off for straight edges.
@@ -1198,8 +1207,8 @@
          }
 
          trimlines(rad, origin) {
-            var width = this.width(rad, 0);
-            var height = this.height(rad, 0);
+            var width = this.width(rad, noborder);
+            var height = this.height(rad, noborder);
             return linesaround(origin.x + this.ncols * rad, origin.y + this.nrows * rad,
                [0, 1, 2, 3].map(i => [i * Math.PI / 2, (i % 2 ? height : width) / 2]));
          }
@@ -1632,15 +1641,15 @@
          }
 
          width(crad, border) {
-            return 2 * this.ncols * crad + 2 * border;
+            return 2 * this.ncols * crad + 2 * border.x;
          }
 
          height(crad, border) {
-            return 2 * this.nrows * crad + 2 * border;
+            return 2 * this.nrows * crad + 2 * border.y;
          }
 
          origin(border, crad) {
-            return { x: border, y: border };
+            return { x: border.x, y: border.y };
          }
 
          cornerreach(distance) {
@@ -1892,7 +1901,7 @@
          }
 
          rims(crad, origin) {
-            var [right, bottom] = [origin.x + this.width(crad, 0), origin.y + this.height(crad, 0)];
+            var [right, bottom] = [origin.x + this.width(crad, noborder), origin.y + this.height(crad, noborder)];
             var corners = [new Tile(origin.x, origin.y), new Tile(right, origin.y), new Tile(right, bottom), new Tile(origin.x, bottom)];
             return [corners.map((c, i) => new StraightEdge(c, corners[(i + 1) % 4], "rim " + i))];
          }
@@ -2251,36 +2260,130 @@
             nrows = parseInt($("nrows").value);
          }
          omitframe = !$("showframe").checked;
-         frame = omitframe ? 0 : parseFloat($("frame").value);
+         var framesize = omitframe ? 0 : parseFloat($("frame").value);
+         frame = { x: framesize, y: framesize };
          framecorner = parseFloat($("framecorner").value);
          rad = parseFloat($(hascells(puzzle) ? "cellsize" : "piecesize").value) / 2;
          variability = parseFloat($("variability").value) / 100;
          tabsize = parseFloat($("tabsize").value) / 100;
          pointed = $("edgestyle").value == "pointed";
-         singlepiece = $("singlepiece").checked && hascells(puzzle);
-         // Polyomino tiles connect diagonally, so one piece can only reach every other tile. A polyhex piece grows until any
-         // other tile would close a loop, so it only needs a size that's out of reach.
-         var singlesize = puzzle == "square" ? Math.floor(ncols * nrows / 2) : ncols * nrows;
-         minp = singlepiece ? singlesize : parseInt($("minpsize").value);
-         maxp = singlepiece ? ncols * nrows : parseInt($("maxpsize").value);
          maxcolors = $("limitcolors").checked ? parseInt($("maxcolors").value) : Infinity;
          separation = parseFloat($("separation").value);
          pieceheight = parseFloat($("pieceheight").value);
          chamfer = parseFloat($("chamfer").value);
          bottomsonly = $("bottomsonly").checked;
          baseheight = parseFloat($("baseheight").value);
+
+         fitted = $("fit").checked && rad > 0 && framesize >= 0;
+         if (fitted) {
+            fitpuzzle(parseFloat($("fitwidth").value), parseFloat($("fitheight").value));
+         }
+         singlepiece = $("singlepiece").checked && hascells(puzzle);
+         // Polyomino tiles connect diagonally, so one piece can only reach every other tile. A polyhex piece grows until any
+         // other tile would close a loop, so it only needs a size that's out of reach.
+         var singlesize = puzzle == "square" ? Math.floor(ncols * nrows / 2) : ncols * nrows;
+         minp = singlepiece ? singlesize : parseInt($("minpsize").value);
+         maxp = singlepiece ? ncols * nrows : parseInt($("maxpsize").value);
       }
 
-      function newjigsaw() {
+      // Chooses how many rows and columns to have, and adjusts the size of the cells or pieces and the frame, so that the
+      // outside of the puzzle has the given size. Without a frame, only one direction can be exact.
+      function fitpuzzle(width, height, smallest = smallestradius()) {
+         if (hexagonal) {
+            fithexagon(width, height, smallest);
+            return;
+         }
+         const [fewest, most] = [2, 100];
+         const [sizeweight, evenweight, frameweight] = [10, 20, 1];
+         // The size in cell radiuses only depends on the number of columns or rows, and grows by the same amount for each.
+         var [small, large] = [fewest, fewest + 1].map(n => newjigsaw(n, n)).map(board => [board.width(1, noborder), board.height(1, noborder)]);
+         var measure = (n, k) => small[k] + (n - fewest) * (large[k] - small[k]);
+         var framesize = frame.x;
+         var narrowest = Math.min(framesize / 2, width / 8, height / 8);
+         var best = { cost: Infinity };
+         for (var cols = fewest; cols <= most; cols++) {
+            for (var rows = fewest; rows <= most; rows++) {
+               var [across, down] = [measure(cols, 0), measure(rows, 1)];
+               var largest = Math.min((width - 2 * narrowest) / across, (height - 2 * narrowest) / down);
+               // What to avoid: a different cell size, an uneven frame, and a different frame size. Each changes evenly with the
+               // radius, from a starting value, so the best radius is where the slope of the sum of their squares is 0.
+               var changes = omitframe ? [] : [
+                  [sizeweight, 1 / rad, -1],
+                  [evenweight, (down - across) / 2 / Math.max(1, framesize), (width - height) / 2 / Math.max(1, framesize)],
+                  [frameweight, -(across + down) / 4 / Math.max(1, framesize), ((width + height) / 4 - framesize) / Math.max(1, framesize)]
+               ];
+               var sum = (term) => changes.reduce((total, change) => total + term(...change), 0);
+               var radius = omitframe ? largest : Math.min(largest, Math.max(smallest,
+                  -sum((weight, slope, start) => weight * slope * start) / sum((weight, slope) => weight * slope * slope)));
+               if (radius > 0 && radius >= smallest) {
+                  var border = { x: (width - across * radius) / 2, y: (height - down * radius) / 2 };
+                  var cost = omitframe ? sizeweight * (radius / rad - 1) ** 2 + evenweight * ((border.x + border.y) / rad) ** 2
+                     : sum((weight, slope, start) => weight * (slope * radius + start) ** 2);
+                  if (cost < best.cost) {
+                     best = { cost: cost, cols: cols, rows: rows, radius: radius, border: border };
+                  }
+               }
+            }
+         }
+         if (!best.radius) {
+            fitpuzzle(width, height, 0);
+            return;
+         }
+         [ncols, nrows, rad] = [best.cols, best.rows, best.radius];
+         frame = omitframe ? noborder : best.border;
+      }
+
+      // The smallest cells or pieces that still have room for the separation and the chamfer, unless they're set to be smaller.
+      function smallestradius() {
+         var needed = separation + (bottomsonly ? 1 : 2) * chamfer + 0.1;
+         return needed > 0 ? Math.min(rad, needed / newjigsaw(2, 2).narrowestpart(1)) : 0;
+      }
+
+      // A hexagon's shape is fixed, so it's as large as it can be within the given size.
+      function fithexagon(width, height, smallest) {
+         const most = 50;
+         var framesize = Math.min(frame.x, width / 8, height / 8);
+         frame = { x: framesize, y: framesize };
+         var best = { off: Infinity };
+         for (var side = 2; side <= most; side++) {
+            var board = newjigsaw(2 * side - 1, 2 * side - 1);
+            var [fits, toolarge] = [0, width];
+            for (var i = 0; i < 50; i++) {
+               var radius = (fits + toolarge) / 2;
+               if (board.width(radius, frame) <= width && board.height(radius, frame) <= height) {
+                  fits = radius;
+               } else {
+                  toolarge = radius;
+               }
+            }
+            var off = Math.abs(fits / rad - 1);
+            if (off >= best.off || (best.radius && fits < smallest)) {
+               break;
+            }
+            best = { off: off, count: 2 * side - 1, radius: fits };
+         }
+         ncols = nrows = best.count;
+         rad = best.radius;
+      }
+
+      function fitdescription() {
+         var mm = (size) => Number(size.toFixed(1)) + " mm";
+         var units = hascells(puzzle) ? "cells" : "pieces";
+         var even = mm(frame.x) == mm(frame.y);
+         return (hexagonal ? (ncols + 1) / 2 + " " + units + " per side" : ncols + " &times; " + nrows + " " + units) + " of " + mm(2 * rad)
+            + (omitframe ? "" : ", frame " + mm(frame.x) + (even ? "" : " at the sides and " + mm(frame.y) + " at the top and bottom"));
+      }
+
+      function newjigsaw(cols = ncols, rows = nrows) {
          switch (puzzle) {
             case "jigsaw":
-               return new TabbedJigsaw(ncols, nrows, variability, tabsize);
+               return new TabbedJigsaw(cols, rows, variability, tabsize);
             case "whimsical":
-               return new WhimsicalJigsaw(ncols, nrows, variability);
+               return new WhimsicalJigsaw(cols, rows, variability);
             case "square":
-               return new SquareJigsaw(ncols, nrows, minp, maxp);
+               return new SquareJigsaw(cols, rows, minp, maxp);
             default:
-               return new HexJigsaw(ncols, nrows, minp, maxp, hexagonal);
+               return new HexJigsaw(cols, rows, minp, maxp, hexagonal);
          }
       }
 
@@ -2290,9 +2393,28 @@
          $("straightrow").hidden = tileshape == "circle" || !hascells(puzzle);
          $("minpsize").disabled = $("maxpsize").disabled = singlepiece;
          var board = newjigsaw();
-         $("width").innerHTML = Math.round(board.width(rad, frame));
-         $("height").innerHTML = Math.round(board.height(rad, frame));
+         var decimals = fitted ? 1 : 0;
+         $("width").innerHTML = Number(board.width(rad, frame).toFixed(decimals));
+         $("height").innerHTML = Number(board.height(rad, frame).toFixed(decimals));
+         $("fitsettings").hidden = !$("fit").checked;
+         $("fitnote").hidden = !fitted;
+         $("fitnote").innerHTML = fitted ? fitdescription() : "";
+         ["ncols", "nrows", "side"].forEach((id) => { $(id).disabled = fitted; });
+         updatefitted();
       }
+
+      // Fitting ties the number of pieces to their size and the frame's, so the puzzle has to change along with any of them.
+      function updatefitted() {
+         if (!jig || jig.puzzle != puzzle || !(fitted || jig.fitted)) {
+            return;
+         }
+         if (jig.ncols != ncols || jig.nrows != nrows || jig.hexagonal != hexagonal || jig.fitted != fitted) {
+            makepuzzle();
+         } else {
+            draw();
+         }
+      }
+
       // Uses the settings stored with the jigsaw, since the inputs may have changed since it was generated.
       function filename(ending) {
          return jig.name + "-" + jig.seed + ending;
@@ -2569,10 +2691,16 @@
          if ($("randomize").checked) {
             $("seed").value = Math.floor(Math.random() * 10000);
          }
+         makepuzzle();
+      }
+
+      function makepuzzle() {
          savesettings(true);
          parse_input();
          jig = newjigsaw();
          jig.seed = seed;
+         jig.puzzle = puzzle;
+         jig.fitted = fitted;
 
          jig.generate();
          jig.colorseed = seed;
@@ -2659,6 +2787,7 @@
       .setting[hidden] { display: none; }
       .setting:has(input:disabled) { color: #888; }
       .setting input[type=range] { flex: 1; min-width: 0; margin: 0; }
+      #fitnote { margin: 0 0 0.5em; font-size: smaller; color: #555; }
       #framerow { align-items: baseline; }
       #framerow label { line-height: 1.9em; }
       #framesettings label { display: block; }
@@ -2752,6 +2881,13 @@
          </div>
 
 	 <h4>Sizing</h4>
+
+         <div class="setting">
+            <label title="Chooses the rows and columns for you, and adjusts the piece and frame sizes to match"><input id="fit" type="checkbox" onchange="update()" /> Fit to size:</label>
+            <span id="fitsettings" hidden><input id="fitwidth" type="text" value="200" size="4" aria-label="Width to fit" title="Width (20&ndash;2000)" onchange="limitsize(this, 20, 2000)" /> &times;
+               <input id="fitheight" type="text" value="200" size="4" aria-label="Height to fit" title="Height (20&ndash;2000)" onchange="limitsize(this, 20, 2000)" /> mm</span>
+         </div>
+         <p id="fitnote" hidden></p>
 
 	 <div class="setting" data-puzzles="hex square">
             <label for="cellsize">Cell size:</label>
