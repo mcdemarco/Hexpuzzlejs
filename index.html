@@ -2882,16 +2882,18 @@
 
 	 <h4>Sizing</h4>
 
-         <div class="setting">
-            <label title="Chooses the rows and columns for you, and adjusts the piece and frame sizes to match"><input id="fit" type="checkbox" onchange="update()" /> Fit to size:</label>
-            <span id="fitsettings" hidden><input id="fitwidth" type="text" value="200" size="4" aria-label="Width to fit" title="Width (20&ndash;2000)" onchange="limitsize(this, 20, 2000)" /> &times;
-               <input id="fitheight" type="text" value="200" size="4" aria-label="Height to fit" title="Height (20&ndash;2000)" onchange="limitsize(this, 20, 2000)" /> mm</span>
-         </div>
-         <p id="fitnote" hidden></p>
-
 	 <div class="setting" data-puzzles="hex square">
             <label for="cellsize">Cell size:</label>
             <span><input id="cellsize" type="text" value="12.0" size="4" onchange="update()" /> mm</span>
+         </div>
+	 <div class="setting">
+            <label for="separation">Piece separation:</label>
+            <span><input id="separation" type="text" value="0.3" title="The size of the cutout lines, and of the gaps between the pieces in the STL" size="4" onchange="update()" /> mm</span>
+         </div>
+         <div class="setting">
+            <label title="Chooses the rows and columns for you, and adjusts the piece and frame sizes to match"><input id="fit" type="checkbox" onchange="update()" /> Fit puzzle to size</label>
+            <span id="fitsettings" hidden><input id="fitwidth" type="text" value="200" size="4" aria-label="Width to fit" title="Width (20&ndash;2000)" onchange="limitsize(this, 20, 2000)" /> &times;
+               <input id="fitheight" type="text" value="200" size="4" aria-label="Height to fit" title="Height (20&ndash;2000)" onchange="limitsize(this, 20, 2000)" /> mm</span>
          </div>
          <div class="setting" data-puzzles="jigsaw whimsical" hidden>
             <label for="piecesize">Piece size:</label>
@@ -2904,10 +2906,7 @@
                <label>corner radius: <input id="framecorner" type="text" value="4.0" size="4" aria-label="Frame corner radius" onchange="update()" /> mm</label>
             </div>
          </div>
-         <div class="setting">
-            <label for="separation">Piece separation:</label>
-            <span><input id="separation" type="text" value="0.3" title="The size of the cutout lines, and of the gaps between the pieces in the STL" size="4" onchange="update()" /> mm</span>
-         </div>
+
 	 <h4 class="stl">3D Models</h4>
          <div class="setting stl">
             <label for="pieceheight">Piece thickness:</label>
@@ -2953,7 +2952,8 @@
           <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Random seed</label>
 	</p>
         <svg id="puzzlecontainer" overflow="visible"></svg>
-        <p>Jigsaw size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span></p>
+        <p>Puzzle size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span></p>
+	<p id="fitnote" hidden></p>
 	<p>
 	  <span id="scale"></span>
 	</p>
