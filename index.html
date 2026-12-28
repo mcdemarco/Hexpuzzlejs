@@ -9,7 +9,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var hexagonal, ncols, nrows, rad, rounded, omitframe, frame, framecorner, minp, maxp, maxcolors, thickness;
+      var hexagonal, ncols, nrows, rad, rounded, omitframe, frame, framecorner, minp, maxp, maxcolors, thickness, pieceheight, baseheight, clearance;
       var jig;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -19,7 +19,10 @@
 
       function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
       function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
-      function updateshowframe() { $("framesettings").hidden = !$("showframe").checked; update(); }
+      function updateshowframe() {
+         $("framesettings").hidden = $("baserow").hidden = $("traybutton").hidden = !$("showframe").checked;
+         update();
+      }
       function updatemaxcolors() {
          var val = parseInt($("maxcolors").value);
          $("maxcolors").value = val >= 1 ? val : 6;
@@ -268,7 +271,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "rounded", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness"];
+      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "rounded", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "baseheight", "clearance"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -786,6 +789,20 @@
             return data + "Z ";
          }
 
+         // The same outline as a list of points, with each arc split into short straight lines.
+         static offsetpoints(arcs, rad, offset) {
+            const steps = 6;
+            return arcs.flatMap((a) => {
+               var r = rad + (a.sign ? offset : -offset);
+               if (!rounded) {
+                  return [[a.cp.x + (a.corner.x - a.cp.x) * r / rad, a.cp.y + (a.corner.y - a.cp.y) * r / rad]];
+               }
+               var start = Math.atan2(a.sp.y - a.cp.y, a.sp.x - a.cp.x);
+               var turn = (a.sign ? 1 : -1) * Math.PI / 3 / steps;
+               return Array.from({ length: steps }, (_, i) => [a.cp.x + r * Math.cos(start + i * turn), a.cp.y + r * Math.sin(start + i * turn)]);
+            });
+         }
+
          // Solid lines around openings for the pieces and the frame, with the gaps between pieces filled in.
          exportsvg_cutout(border, crad, thickness) {
             var solid = (path) => "<path fill=\"black\" fill-rule=\"evenodd\" stroke=\"none\" d=\"" + path + "\"></path>";
@@ -828,6 +845,37 @@
                data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"" + framewidth + "\" d=\"" + createframe(border, crad) + "\"></path>";
             }
             return data + "</svg>";
+         }
+
+         // Each piece gives up half of the clearance on every side.
+         exportstl_pieces(border, crad, height, clearance) {
+            var origin = this.origin(border, crad);
+            var boardheight = getheight(crad, border, this);
+            return stlfile(this.pieces.flatMap((p) => {
+               var points = seenfromabove(CircleFractalJigsaw.offsetpoints(CircleFractalJigsaw.piecearcs(p, crad, origin), crad, -clearance / 2), boardheight);
+               var faces = triangulate(points);
+               return [...wall(points, 0, height), ...level(faces, height, true), ...level(faces, 0, false)];
+            }));
+         }
+
+         // The frame, as high as the pieces, on top of a base. Without a base it's an open ring.
+         // Returns null if the puzzle doesn't fit inside the frame.
+         exportstl_tray(border, crad, height, base, clearance) {
+            var width = getwidth(crad, border, this);
+            var boardheight = getheight(crad, border, this);
+            var outside = seenfromabove(framepoints(this, width, boardheight, framecorner), boardheight);
+            var opening = seenfromabove(CircleFractalJigsaw.offsetpoints(this.rimarcs(crad, this.origin(border, crad)), crad, clearance / 2), boardheight);
+            if (!opening.every(p => outside.every((a, i) => turn(a, outside[(i + 1) % outside.length], p) > 0))) {
+               return null;
+            }
+            var ring = triangulate(joinopening(outside, opening));
+            return stlfile([
+               ...wall(outside, 0, base + height),
+               ...wall([...opening].reverse(), base, base + height),
+               ...level(ring, base + height, true),
+               ...(base > 0 ? level(triangulate(opening), base, true) : []),
+               ...level(base > 0 ? triangulate(outside) : ring, 0, false)
+            ]);
          }
 
          singlepath(border, crad) {
@@ -891,8 +939,8 @@
 
 
       // save function pieced together from here: https://stackoverflow.com/questions/19327749/javascript-blob-filename-without-link
-      function save(filename, data) {
-         var blob = new Blob([data], { type: "text/csv" });
+      function save(filename, data, type = "text/csv") {
+         var blob = new Blob([data], { type: type });
          if (window.navigator.msSaveOrOpenBlob) {
             window.navigator.msSaveBlob(blob, filename);
          }
@@ -926,6 +974,9 @@
          maxcolors = $("limitcolors").checked ? parseInt($("maxcolors").value) : Infinity;
          rounded = $("rounded").checked;
          thickness = parseFloat($("thickness").value);
+         pieceheight = parseFloat($("pieceheight").value);
+         baseheight = parseFloat($("baseheight").value);
+         clearance = parseFloat($("clearance").value);
       }
 
 
@@ -935,36 +986,131 @@
          $("height").innerHTML = Math.round(getheight(rad, frame, { hexagonal, ncols, nrows }));
       }
       // Uses the settings stored with the jigsaw, since the inputs may have changed since it was generated.
-      function svgfilename(type) {
+      function filename(type, extension) {
          var size = jig.hexagonal ? "hex" + (jig.ncols + 1) / 2 : jig.nrows + "x" + jig.ncols;
-         return "hex-jigsaw-" + size + "-" + jig.seed + "-" + type + ".svg";
+         return "hex-jigsaw-" + size + "-" + jig.seed + "-" + type + "." + extension;
       }
 
       function savesvg(mode) {
          switch (mode) {
             case 0:
-               save(svgfilename("pieces"), jig.exportsvg(frame, rad));
+               save(filename("pieces", "svg"), jig.exportsvg(frame, rad));
                break;
             case 1:
-               save(svgfilename("vectors"), jig.exportsvg_nooverlap(frame, rad));
+               save(filename("vectors", "svg"), jig.exportsvg_nooverlap(frame, rad));
                break;
             case 2:
-               save(svgfilename("path"), jig.exportsvg_nooverlap_singlepath(frame, rad));
+               save(filename("path", "svg"), jig.exportsvg_nooverlap_singlepath(frame, rad));
                break;
             case 3:
-               // Thicker lines would close the narrowest part of a piece, where two tiles join.
-               var maxthickness = Math.floor((rounded ? 20 * (Math.sqrt(3) - 1) : 10) * rad) / 10;
+               var maxthickness = narrowestpart();
                if (!(thickness > 0 && thickness < maxthickness)) {
                   alert("The line thickness must be more than 0 and less than " + maxthickness + " mm for this tile radius.");
                   return;
                }
-               save(svgfilename("cutout"), jig.exportsvg_cutout(frame, rad, thickness));
+               save(filename("cutout", "svg"), jig.exportsvg_cutout(frame, rad, thickness));
                break;
             case 4:
-               save(svgfilename("color"), jig.exportsvg_color(frame, rad));
+               save(filename("color", "svg"), jig.exportsvg_color(frame, rad));
                break;
          }
 
+      }
+
+      // Thicker lines or a larger clearance would close the narrowest part of a piece, where two tiles join.
+      function narrowestpart() {
+         return Math.floor((rounded ? 20 * (Math.sqrt(3) - 1) : 10) * rad) / 10;
+      }
+
+      function savestl(type) {
+         var maxclearance = narrowestpart();
+         if (!(pieceheight > 0 && baseheight >= 0 && clearance >= 0 && clearance < maxclearance)) {
+            alert("The piece height must be more than 0, the tray base height can't be negative, and the clearance must be from 0 to less than " + maxclearance + " mm.");
+            return;
+         }
+         var data = type == "tray"
+            ? jig.exportstl_tray(frame, rad, pieceheight, baseheight, clearance)
+            : jig.exportstl_pieces(frame, rad, pieceheight, clearance);
+         if (!data) {
+            alert("The frame is too narrow or its corners are too round to make a tray.");
+            return;
+         }
+         save(filename(type, "stl"), data, "model/stl");
+      }
+
+      // Outlines run clockwise with y pointing down. STL has y pointing up and needs them counterclockwise.
+      function seenfromabove(points, height) {
+         return points.map(([x, y]) => [x, height - y]).reverse();
+      }
+
+      // Positive for a left turn.
+      function turn(a, b, c) {
+         return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      }
+
+      // Splits a counterclockwise outline into triangles by repeatedly cutting off a corner.
+      function triangulate(points) {
+         const tolerance = 1e-9;
+         var left = [...points];
+         var triangles = [];
+         var i = 0;
+         var misses = 0;
+         while (left.length > 2) {
+            i %= left.length;
+            var a = left[(i + left.length - 1) % left.length];
+            var b = left[i];
+            var c = left[(i + 1) % left.length];
+            var blocks = (p) => p !== a && p !== b && p !== c
+               && turn(a, b, p) >= -tolerance && turn(b, c, p) >= -tolerance && turn(c, a, p) >= -tolerance;
+            // Rounding errors could leave no clean corner, and any corner is better than looping forever.
+            if (misses > left.length || (turn(a, b, c) > tolerance && !left.some(blocks))) {
+               triangles.push([a, b, c]);
+               left.splice(i, 1);
+               misses = 0;
+            } else {
+               i++;
+               misses++;
+            }
+         }
+         return triangles;
+      }
+
+      // Cuts from the rightmost point of the opening to the outside, which leaves a single outline around the ring.
+      // Nothing is in the way, because the outside has no dents.
+      function joinopening(outside, opening) {
+         var rightmost = (points) => points.reduce((best, p, i) => p[0] > points[best][0] ? i : best, 0);
+         var from = rightmost(outside);
+         var to = rightmost(opening);
+         var around = [...opening.slice(to), ...opening.slice(0, to + 1)].reverse();
+         return [...outside.slice(0, from + 1), ...around, ...outside.slice(from)];
+      }
+
+      function wall(points, bottom, top) {
+         return points.flatMap((p, i) => {
+            var q = points[(i + 1) % points.length];
+            return [
+               [[...p, bottom], [...q, bottom], [...q, top]],
+               [[...p, bottom], [...q, top], [...p, top]]
+            ];
+         });
+      }
+
+      function level(triangles, z, faceup) {
+         return triangles.map(([a, b, c]) => (faceup ? [a, b, c] : [c, b, a]).map(p => [...p, z]));
+      }
+
+      // Binary STL: an 80-byte header, the number of triangles, then 50 bytes for each one.
+      function stlfile(triangles) {
+         var view = new DataView(new ArrayBuffer(84 + 50 * triangles.length));
+         view.setUint32(80, triangles.length, true);
+         triangles.forEach(([a, b, c], i) => {
+            var u = b.map((v, k) => v - a[k]);
+            var v = c.map((v, k) => v - a[k]);
+            var normal = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            var length = Math.hypot(...normal) || 1;
+            [...normal.map(n => n / length), ...a, ...b, ...c].forEach((n, k) => view.setFloat32(84 + 50 * i + 4 * k, n, true));
+         });
+         return view.buffer;
       }
 
       // How far a tile extends above and below its center. Hexagons have corners there, and flat sides at the left and right.
@@ -1009,6 +1155,29 @@
             return roundedhexagon(width / 2, height / 2, height / 2 - inset, corner);
          }
          return roundedrect(inset, inset, width - 2 * inset, height - 2 * inset, corner);
+      }
+
+      // The outer edge of the frame as a list of points.
+      function framepoints(board, width, height, corner) {
+         const steps = 8;
+         var sides = board.hexagonal ? 6 : 4;
+         var radius = Math.max(0, Math.min(corner, width / 2, height / 2));
+         var points = [];
+         for (var i = 0; i < sides; i++) {
+            var angle = (board.hexagonal ? i : i + 0.5) * 2 * Math.PI / sides;
+            var x = width / 2 + (board.hexagonal ? height / Math.sqrt(3) * Math.cos(angle) : Math.sign(Math.cos(angle)) * width / 2);
+            var y = height / 2 + (board.hexagonal ? height / Math.sqrt(3) * Math.sin(angle) : Math.sign(Math.sin(angle)) * height / 2);
+            var inwards = radius / Math.cos(Math.PI / sides);
+            for (var j = 0; j <= steps; j++) {
+               var towards = angle + (2 * j / steps - 1) * Math.PI / sides;
+               points.push([x - inwards * Math.cos(angle) + radius * Math.cos(towards), y - inwards * Math.sin(angle) + radius * Math.sin(towards)]);
+            }
+         }
+         // Sharp corners, and arcs that meet, repeat the same point.
+         return points.filter((p, i) => {
+            var before = points[(i + points.length - 1) % points.length];
+            return Math.hypot(p[0] - before[0], p[1] - before[1]) > 1e-6;
+         });
       }
 
       function roundedhexagon(cx, cy, apothem, corner) {
@@ -1104,6 +1273,7 @@
       main > :first-child { min-width: min(28em, 100%); }
       .setting, .downloads { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25em 0.75em; }
       .setting { min-height: 1.9em; }
+      .downloads { margin-bottom: 0.5em; }
       .setting > :first-child { width: 11em; }
       .setting[hidden] { display: none; }
       #framerow { align-items: baseline; }
@@ -1175,6 +1345,18 @@
             <label for="thickness">Cutout line thickness:</label>
             <span><input id="thickness" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
          </div>
+         <div class="setting stl">
+            <label for="pieceheight">Piece height:</label>
+            <span><input id="pieceheight" type="text" value="3.0" size="4" onchange="update()" /> mm</span>
+         </div>
+         <div class="setting stl" id="baserow">
+            <label for="baseheight">Tray base height:</label>
+            <span><input id="baseheight" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
+         </div>
+         <div class="setting stl">
+            <label for="clearance">Piece clearance:</label>
+            <span><input id="clearance" type="text" value="0.3" size="4" onchange="update()" /> mm</span>
+         </div>
          <p>Jigsaw size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span> pieces</p>
 	<div class="downloads">
           Download SVG:
@@ -1183,6 +1365,11 @@
           <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Single path</button>
           <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
           <button onclick="savesvg(4)" title="Colored pieces, as shown above">Color</button>
+	</div>
+	<div class="downloads stl">
+          Download STL:
+          <button onclick="savestl('pieces')" title="All of the pieces, laid out as in the puzzle">Pieces</button>
+          <button id="traybutton" onclick="savestl('tray')" title="The frame on a base that holds the pieces">Tray</button>
 	</div>
       </section>
       <section>
