@@ -20,7 +20,7 @@
       function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
       function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
       function updateshowframe() {
-         $("framesettings").hidden = $("baserow").hidden = $("traybutton").hidden = !$("showframe").checked;
+         $("framesettings").hidden = $("baserow").hidden = !$("showframe").checked;
          update();
       }
       function updatemaxcolors() {
@@ -848,19 +848,19 @@
          }
 
          // Each piece gives up half of the clearance on every side.
-         exportstl_pieces(border, crad, height, clearance) {
+         solidpieces(border, crad, height, clearance) {
             var origin = this.origin(border, crad);
             var boardheight = getheight(crad, border, this);
-            return stlfile(this.pieces.flatMap((p) => {
+            return this.pieces.flatMap((p) => {
                var points = seenfromabove(CircleFractalJigsaw.offsetpoints(CircleFractalJigsaw.piecearcs(p, crad, origin), crad, -clearance / 2), boardheight);
                var faces = triangulate(points);
                return [...wall(points, 0, height), ...level(faces, height, true), ...level(faces, 0, false)];
-            }));
+            });
          }
 
          // The frame, as high as the pieces, on top of a base. Without a base it's an open ring.
          // Returns null if the puzzle doesn't fit inside the frame.
-         exportstl_tray(border, crad, height, base, clearance) {
+         solidtray(border, crad, height, base, clearance) {
             var width = getwidth(crad, border, this);
             var boardheight = getheight(crad, border, this);
             var outside = seenfromabove(framepoints(this, width, boardheight, framecorner), boardheight);
@@ -869,13 +869,27 @@
                return null;
             }
             var ring = triangulate(joinopening(outside, opening));
-            return stlfile([
+            return [
                ...wall(outside, 0, base + height),
                ...wall([...opening].reverse(), base, base + height),
                ...level(ring, base + height, true),
                ...(base > 0 ? level(triangulate(opening), base, true) : []),
                ...level(base > 0 ? triangulate(outside) : ring, 0, false)
-            ]);
+            ];
+         }
+
+         // The pieces, with the tray along the shorter side so that both are more likely to fit on one plate.
+         // Returns null if there's a frame but it can't make a tray.
+         exportstl(border, crad, height, base, clearance) {
+            var pieces = this.solidpieces(border, crad, height, clearance);
+            if (omitframe) {
+               return stlfile(pieces);
+            }
+            var tray = this.solidtray(border, crad, height, base, clearance);
+            var width = getwidth(crad, border, this);
+            var boardheight = getheight(crad, border, this);
+            var [right, back] = width < boardheight ? [width, 0] : [0, boardheight];
+            return tray && stlfile([...pieces, ...tray.map(t => t.map(([x, y, z]) => [x + right, y + back, z]))]);
          }
 
          singlepath(border, crad) {
@@ -986,21 +1000,21 @@
          $("height").innerHTML = Math.round(getheight(rad, frame, { hexagonal, ncols, nrows }));
       }
       // Uses the settings stored with the jigsaw, since the inputs may have changed since it was generated.
-      function filename(type, extension) {
+      function filename(ending) {
          var size = jig.hexagonal ? "hex" + (jig.ncols + 1) / 2 : jig.nrows + "x" + jig.ncols;
-         return "hex-jigsaw-" + size + "-" + jig.seed + "-" + type + "." + extension;
+         return "hex-jigsaw-" + size + "-" + jig.seed + ending;
       }
 
       function savesvg(mode) {
          switch (mode) {
             case 0:
-               save(filename("pieces", "svg"), jig.exportsvg(frame, rad));
+               save(filename("-pieces.svg"), jig.exportsvg(frame, rad));
                break;
             case 1:
-               save(filename("vectors", "svg"), jig.exportsvg_nooverlap(frame, rad));
+               save(filename("-vectors.svg"), jig.exportsvg_nooverlap(frame, rad));
                break;
             case 2:
-               save(filename("path", "svg"), jig.exportsvg_nooverlap_singlepath(frame, rad));
+               save(filename("-path.svg"), jig.exportsvg_nooverlap_singlepath(frame, rad));
                break;
             case 3:
                var maxthickness = narrowestpart();
@@ -1008,10 +1022,10 @@
                   alert("The line thickness must be more than 0 and less than " + maxthickness + " mm for this tile radius.");
                   return;
                }
-               save(filename("cutout", "svg"), jig.exportsvg_cutout(frame, rad, thickness));
+               save(filename("-cutout.svg"), jig.exportsvg_cutout(frame, rad, thickness));
                break;
             case 4:
-               save(filename("color", "svg"), jig.exportsvg_color(frame, rad));
+               save(filename("-color.svg"), jig.exportsvg_color(frame, rad));
                break;
          }
 
@@ -1022,20 +1036,18 @@
          return Math.floor((rounded ? 20 * (Math.sqrt(3) - 1) : 10) * rad) / 10;
       }
 
-      function savestl(type) {
+      function savestl() {
          var maxclearance = narrowestpart();
          if (!(pieceheight > 0 && baseheight >= 0 && clearance >= 0 && clearance < maxclearance)) {
             alert("The piece height must be more than 0, the tray base height can't be negative, and the clearance must be from 0 to less than " + maxclearance + " mm.");
             return;
          }
-         var data = type == "tray"
-            ? jig.exportstl_tray(frame, rad, pieceheight, baseheight, clearance)
-            : jig.exportstl_pieces(frame, rad, pieceheight, clearance);
+         var data = jig.exportstl(frame, rad, pieceheight, baseheight, clearance);
          if (!data) {
             alert("The frame is too narrow or its corners are too round to make a tray.");
             return;
          }
-         save(filename(type, "stl"), data, "model/stl");
+         save(filename(".stl"), data, "model/stl");
       }
 
       // Outlines run clockwise with y pointing down. STL has y pointing up and needs them counterclockwise.
@@ -1367,9 +1379,8 @@
           <button onclick="savesvg(4)" title="Colored pieces, as shown above">Color</button>
 	</div>
 	<div class="downloads stl">
-          Download STL:
-          <button onclick="savestl('pieces')" title="All of the pieces, laid out as in the puzzle">Pieces</button>
-          <button id="traybutton" onclick="savestl('tray')" title="The frame on a base that holds the pieces">Tray</button>
+          Download 3D model:
+          <button onclick="savestl()" title="The pieces and the tray, side by side">STL</button>
 	</div>
       </section>
       <section>
