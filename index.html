@@ -9,7 +9,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, singlepiece, minp, maxp, whimsy, tabs, tabsize, maxcolors, separation, pieceheight, chamfer, bottomsonly, baseheight;
+      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, singlepiece, minp, maxp, variability, tabsize, pointed, maxcolors, separation, pieceheight, chamfer, bottomsonly, baseheight;
       var jig, drawnsize;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -36,9 +36,14 @@
          $("siderow").hidden = !ishexagon;
          $("ncolsrow").hidden = $("nrowsrow").hidden = ishexagon;
          document.querySelectorAll(".setting[data-puzzles]").forEach(row => row.hidden = !isfor(row, $("puzzle").value));
-         $("ncolslabel").innerHTML = ($("puzzle").value == "jigsaw" ? "Pieces" : "Cells") + " per row:";
+         $("ncolslabel").innerHTML = (hascells($("puzzle").value) ? "Cells" : "Pieces") + " per row:";
          updatecellshapes();
          update();
+      }
+
+      // Whether a type of puzzle makes its pieces out of cells whose shape and size can be set.
+      function hascells(type) {
+         return type == "hex" || type == "square";
       }
 
       function isfor(element, type) {
@@ -300,7 +305,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "piecesize", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "minpsize", "maxpsize", "whimsy", "showtabs", "tabsize", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "piecesize", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "minpsize", "maxpsize", "variability", "tabsize", "edgestyle", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -1613,9 +1618,9 @@
 
       // Pieces with tabs. Everything is laid out with pieces that are one unit apart, and scaled when it's drawn.
       class TabbedJigsaw extends Jigsaw {
-         constructor(ncols, nrows, whimsy, tabsize) {
+         constructor(ncols, nrows, variability, tabsize) {
             super(ncols, nrows);
-            this.whimsy = whimsy;
+            this.variability = variability;
             this.tabradius = tabsize / 2;
             // How close the edges of a piece can get to each other away from its corners.
             this.clearance = 0.08;
@@ -1649,7 +1654,7 @@
          // The middle of each piece, by row.
          centers() {
             const maxshift = 0.35;
-            var shift = () => 0.5 + uniform(-maxshift, maxshift) * this.whimsy;
+            var shift = () => 0.5 + uniform(-maxshift, maxshift) * this.variability;
             return Array.from({ length: this.nrows }, (_, row) => Array.from({ length: this.ncols }, (_, col) => [col + shift(), row + shift()]));
          }
 
@@ -1757,7 +1762,7 @@
             const attempts = 12;
             var others = [...new Set(edge.pieces.flat().map(side => side.edge))].filter(other => other !== edge);
             var side = rbool() ? 1 : -1;
-            var largest = this.tabradius * (1 + uniform(-0.3, 0.3) * this.whimsy);
+            var largest = this.tabradius * (1 + uniform(-0.3, 0.3) * this.variability);
             for (var i = 0; i < attempts; i++) {
                var radius = largest + (this.smallesttab - largest) * Math.floor(i / 2) / (attempts / 2 - 1);
                var curves = this.tab(edge, Math.max(radius, this.smallesttab), i % 2 ? -side : side);
@@ -1825,9 +1830,9 @@
 
          // A round head on a narrower neck, which curves into the edge on both sides. Returns null if the edge is too short.
          tab(edge, radius, side) {
-            var lean = 0.12 + 0.2 * this.whimsy;
-            var turn = 0.2 + 0.3 * this.whimsy;
-            var shift = 0.05 + 0.15 * this.whimsy;
+            var lean = 0.12 + 0.2 * this.variability;
+            var turn = 0.2 + 0.3 * this.variability;
+            var shift = 0.05 + 0.15 * this.variability;
             var length = Math.hypot(edge.to.x - edge.from.x, edge.to.y - edge.from.y);
             var middle = length / 2 + uniform(-shift, shift);
             var base = uniform(-0.5, 0.2) * radius;
@@ -1863,15 +1868,22 @@
             }));
          }
 
+         // The parts of an edge, in order: four points for a curve, or two for a line. Null if it's a single line.
+         curves(edge) {
+            return edge.curves;
+         }
+
          outline(piece, crad, origin) {
             var place = (p) => new Tile(origin.x + 2 * crad * p.x, origin.y + 2 * crad * p.y);
             return piece.flatMap(({ edge, forward }) => {
-               if (!edge.curves) {
+               var curves = this.curves(edge);
+               if (!curves) {
                   var ends = [edge.from, edge.to].map(place);
                   return [new StraightEdge(...(forward ? ends : ends.reverse()), edge.key)];
                }
-               var sides = edge.curves.map((curve, i) => [curve.map(place), edge.key + "." + i]);
-               return (forward ? sides : sides.map(([curve, key]) => [curve.reverse(), key]).reverse()).map(side => new CurvedEdge(...side));
+               var sides = curves.map((curve, i) => [curve.map(place), edge.key + "." + i]);
+               return (forward ? sides : sides.map(([curve, key]) => [curve.reverse(), key]).reverse()).map(([points, key]) =>
+                  points.length == 2 ? new StraightEdge(...points, key) : new CurvedEdge(points, key));
             });
          }
 
@@ -1898,7 +1910,19 @@
       // Pieces without tabs, which hold together by growing into each other. The idea comes from
       // https://github.com/proceduraljigsaw/OrganicPuzzleJs. They're made of small cells that meet in threes, so a piece can't
       // touch itself or another one at only a point.
-      class GrownJigsaw extends TabbedJigsaw {
+      class WhimsicalJigsaw extends TabbedJigsaw {
+         constructor(ncols, nrows, variability) {
+            super(ncols, nrows, variability, 0);
+         }
+
+         get name() {
+            return "whimsical-" + super.name;
+         }
+
+         curves(edge) {
+            return pointed ? edge.pointed : edge.wavy;
+         }
+
          // The cells are bricks in rows, with their corners moved to make them into uneven hexagons. The rows alternate, and
          // every other one has longer bricks at its ends. Returns each cell's middle, its corners, and the cells across its sides.
          smallcells() {
@@ -1982,13 +2006,13 @@
          // Pieces take small cells from their neighbors, mostly the ones that make fingers.
          grow(cells, owners, centers) {
             const sweeps = 12;
-            var reach = 0.8 + 0.7 * this.whimsy;
+            var reach = 0.8 + 0.7 * this.variability;
             const [smallest, largest] = [0.55, 1.6];
             const otherwise = 0.1;
             var sizes = new Array(centers.length).fill(0);
             owners.forEach((owner) => { sizes[owner]++; });
             var average = cells.length / centers.length;
-            for (var i = Math.round(sweeps * this.whimsy ** 2 * cells.length); i > 0; i--) {
+            for (var i = Math.round(sweeps * this.variability ** 2 * cells.length); i > 0; i--) {
                var c = Math.floor(uniform(0, cells.length));
                var cell = cells[c];
                var around = cell.across.map(other => other < 0 ? -1 : owners[other]);
@@ -2034,10 +2058,14 @@
                   var corners = Array.from({ length: end - start + 1 }, (_, k) => steps[(start + k) % steps.length].corner);
                   var key = [corners[0].id + "-" + corners[1].id, corners.at(-1).id + "-" + corners.at(-2).id].sort().join("/");
                   if (!edges.has(key)) {
-                     edges.set(key, { key: key, from: corners[0], to: corners.at(-1), curves: steps[start].across < 0 ? null : smoothcurves(corners) });
+                     var edge = { key: key, from: corners[0], to: corners.at(-1) };
+                     if (steps[start].across >= 0) {
+                        edge.wavy = smoothcurves(corners);
+                        edge.pointed = straightcuts(corners);
+                     }
+                     edges.set(key, edge);
                   }
-                  var edge = edges.get(key);
-                  return { edge: edge, forward: edge.from === corners[0] };
+                  return { edge: edges.get(key), forward: edges.get(key).from === corners[0] };
                });
             });
          }
@@ -2059,16 +2087,44 @@
          return [...curves.flatMap(curve => curvesteps.map(t => new CurvedEdge(curve).at(t))), [end.x, end.y]];
       }
 
+      // Moves the corners of a path towards their neighbors, so that a zigzag becomes nearly straight.
+      function evenedout(corners) {
+         return corners.map((c, i) => {
+            var [before, after] = [corners[i - 1] || c, corners[i + 1] || c];
+            return i == 0 || i == corners.length - 1 ? [c.x, c.y] : [(before.x + 2 * c.x + after.x) / 4, (before.y + 2 * c.y + after.y) / 4];
+         });
+      }
+
+      // Divides a path into straight lines, with corners only where it gets too far from a line without them.
+      function straightcuts(corners) {
+         const furthest = 0.075;
+         var points = evenedout(corners);
+         var distance = (p, a, b) => {
+            var [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+            var part = Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+            return Math.hypot(p[0] - a[0] - part * dx, p[1] - a[1] - part * dy);
+         };
+         var cornersbetween = (start, end) => {
+            var distances = points.slice(start + 1, end).map(p => distance(p, points[start], points[end]));
+            var most = Math.max(...distances);
+            if (!(most > furthest)) {
+               return [];
+            }
+            var corner = start + 1 + distances.indexOf(most);
+            return [...cornersbetween(start, corner), corner, ...cornersbetween(corner, end)];
+         };
+         var last = points.length - 1;
+         var kept = [0, ...cornersbetween(0, last), last];
+         return kept.slice(1).map((end, i) => [points[kept[i]], points[end]].map(p => new Tile(...p)));
+      }
+
       // Rounds off a path between its two ends. Each corner is only cut within the triangle that it makes with the middles of the
       // lines on both sides, so paths that don't cross still don't.
       function smoothcurves(corners) {
          if (corners.length < 3) {
             return null;
          }
-         var points = corners.map((c, i) => {
-            var [before, after] = [corners[i - 1] || c, corners[i + 1] || c];
-            return i == 0 || i == corners.length - 1 ? [c.x, c.y] : [(before.x + 2 * c.x + after.x) / 4, (before.y + 2 * c.y + after.y) / 4];
-         });
+         var points = evenedout(corners);
          var towards = (p, q, part) => [p[0] + part * (q[0] - p[0]), p[1] + part * (q[1] - p[1])];
          var from = points[0];
          return points.slice(1, -1).map((p, i) => {
@@ -2186,7 +2242,7 @@
          seed = parseInt($("seed").value);
          puzzle = $("puzzle").value;
          tileshape = $("cellshape").value;
-         straight = $("straight").checked && tileshape != "circle" && puzzle != "jigsaw";
+         straight = $("straight").checked && tileshape != "circle" && hascells(puzzle);
          hexagonal = puzzle == "hex" && $("shape").value == "hexagon";
          if (hexagonal) {
             ncols = nrows = 2 * parseInt($("side").value) - 1;
@@ -2197,11 +2253,11 @@
          omitframe = !$("showframe").checked;
          frame = omitframe ? 0 : parseFloat($("frame").value);
          framecorner = parseFloat($("framecorner").value);
-         rad = parseFloat($(puzzle == "jigsaw" ? "piecesize" : "cellsize").value) / 2;
-         whimsy = parseFloat($("whimsy").value) / 100;
-         tabs = $("showtabs").checked;
+         rad = parseFloat($(hascells(puzzle) ? "cellsize" : "piecesize").value) / 2;
+         variability = parseFloat($("variability").value) / 100;
          tabsize = parseFloat($("tabsize").value) / 100;
-         singlepiece = $("singlepiece").checked && puzzle != "jigsaw";
+         pointed = $("edgestyle").value == "pointed";
+         singlepiece = $("singlepiece").checked && hascells(puzzle);
          // Polyomino tiles connect diagonally, so one piece can only reach every other tile. A polyhex piece grows until any
          // other tile would close a loop, so it only needs a size that's out of reach.
          var singlesize = puzzle == "square" ? Math.floor(ncols * nrows / 2) : ncols * nrows;
@@ -2218,7 +2274,9 @@
       function newjigsaw() {
          switch (puzzle) {
             case "jigsaw":
-               return tabs ? new TabbedJigsaw(ncols, nrows, whimsy, tabsize) : new GrownJigsaw(ncols, nrows, whimsy, tabsize);
+               return new TabbedJigsaw(ncols, nrows, variability, tabsize);
+            case "whimsical":
+               return new WhimsicalJigsaw(ncols, nrows, variability);
             case "square":
                return new SquareJigsaw(ncols, nrows, minp, maxp);
             default:
@@ -2228,9 +2286,8 @@
 
       function update() {
          parse_input();
-         ["whimsy", "tabsize"].forEach(showslider);
-         $("tabsettings").hidden = $("tabsize").hidden = !tabs;
-         $("straightrow").hidden = tileshape == "circle" || puzzle == "jigsaw";
+         ["variability", "tabsize"].forEach(showslider);
+         $("straightrow").hidden = tileshape == "circle" || !hascells(puzzle);
          $("minpsize").disabled = $("maxpsize").disabled = singlepiece;
          var board = newjigsaw();
          $("width").innerHTML = Math.round(board.width(rad, frame));
@@ -2268,7 +2325,7 @@
       }
 
       function sizename() {
-         return puzzle == "jigsaw" ? "piece size" : "cell size";
+         return hascells(puzzle) ? "cell size" : "piece size";
       }
 
       // A larger separation would close the narrowest part of a piece.
@@ -2620,9 +2677,10 @@
          <div class="setting">
             <label for="puzzle">Puzzle type:</label>
             <select id="puzzle" onchange="updateshape(); generate();">
-               <option value="hex">Polyhex</option>
-               <option value="square">Polyomino</option>
                <option value="jigsaw">Jigsaw</option>
+               <option value="hex" selected>Polyhex</option>
+               <option value="square">Polyomino</option>
+               <option value="whimsical">Whimsical</option>
             </select>
          </div>
          <div class="setting" id="shaperow">
@@ -2659,14 +2717,21 @@
          <div class="setting" data-puzzles="hex square">
             <label title="Make one large piece out of half the cells, for visual effect."><input id="singlepiece" type="checkbox" onchange="update()" /> Single piece</label>
          </div>
-         <div class="setting" data-puzzles="jigsaw" hidden>
-            <label for="_whimsy">Whimsy:</label>
-            <span><input id="_whimsy" type="text" value="0" size="4" title="How uneven the pieces are and, without tabs, how far they grow into each other (0&ndash;100)" onchange="updateslider('whimsy')" /> %</span>
-            <input id="whimsy" type="range" value="0" min="0" max="100" step="1" aria-label="Whimsy" oninput="showslider('whimsy')" onchange="update()" />
+         <div class="setting" data-puzzles="jigsaw whimsical" hidden>
+            <label for="_variability">Variability:</label>
+            <span><input id="_variability" type="text" value="40" size="4" title="How uneven the pieces are, and how far whimsical ones grow into each other (0&ndash;100)" onchange="updateslider('variability')" /> %</span>
+            <input id="variability" type="range" value="40" min="0" max="100" step="1" aria-label="Variability" oninput="showslider('variability')" onchange="update()" />
+         </div>
+         <div class="setting" data-puzzles="whimsical" hidden>
+            <label for="edgestyle">Edges:</label>
+            <select id="edgestyle" onchange="update(); draw();">
+               <option value="wavy">Wavy</option>
+               <option value="pointed">Pointed</option>
+            </select>
          </div>
          <div class="setting" data-puzzles="jigsaw" hidden>
-            <label title="Without tabs, the pieces grow into each other instead"><input id="showtabs" type="checkbox" checked onchange="update()" /> Add tabs</label>
-            <span id="tabsettings">size: <input id="_tabsize" aria-label="Tab size" type="text" value="25" size="4" title="The width of a tab, compared to the piece size (15&ndash;30)" onchange="updateslider('tabsize')" /> %</span>
+            <label for="_tabsize">Tab size:</label>
+            <span><input id="_tabsize" type="text" value="25" size="4" title="The width of a tab, compared to the piece size (15&ndash;30)" onchange="updateslider('tabsize')" /> %</span>
             <input id="tabsize" type="range" value="25" min="15" max="30" step="1" aria-label="Tab size" oninput="showslider('tabsize')" onchange="update()" />
          </div>
          <div class="setting" id="cellshaperow" data-puzzles="hex square">
@@ -2692,7 +2757,7 @@
             <label for="cellsize">Cell size:</label>
             <span><input id="cellsize" type="text" value="12.0" size="4" onchange="update()" /> mm</span>
          </div>
-         <div class="setting" data-puzzles="jigsaw" hidden>
+         <div class="setting" data-puzzles="jigsaw whimsical" hidden>
             <label for="piecesize">Piece size:</label>
             <span><input id="piecesize" type="text" value="20.0" size="4" title="The average width and height of a piece, without its tabs" onchange="update()" /> mm</span>
          </div>
