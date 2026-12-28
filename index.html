@@ -9,7 +9,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var hexagonal, ncols, nrows, rad, rounded, omitframe, frame, framecorner, minp, maxp, maxcolors, thickness, pieceheight, baseheight, clearance;
+      var hexagonal, ncols, nrows, rad, rounded, omitframe, frame, framecorner, minp, maxp, maxcolors, thickness, pieceheight, chamfer, baseheight, clearance;
       var jig;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -271,7 +271,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "rounded", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "baseheight", "clearance"];
+      const settingids = ["seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "rounded", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "chamfer", "baseheight", "clearance"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -847,45 +847,56 @@
             return data + "</svg>";
          }
 
-         // Each piece gives up half of the clearance on every side.
-         solidpieces(border, crad, height, clearance) {
+         // Each piece gives up half of the clearance on every side. The chamfer slopes its top and bottom edges.
+         solidpieces(border, crad, height, clearance, chamfer) {
             var origin = this.origin(border, crad);
             var boardheight = getheight(crad, border, this);
             return this.pieces.flatMap((p) => {
-               var points = seenfromabove(CircleFractalJigsaw.offsetpoints(CircleFractalJigsaw.piecearcs(p, crad, origin), crad, -clearance / 2), boardheight);
-               var faces = triangulate(points);
-               return [...wall(points, 0, height), ...level(faces, height, true), ...level(faces, 0, false)];
+               var arcs = CircleFractalJigsaw.piecearcs(p, crad, origin);
+               var outline = (inset) => seenfromabove(CircleFractalJigsaw.offsetpoints(arcs, crad, -clearance / 2 - inset), boardheight);
+               var side = outline(0);
+               var edge = outline(chamfer);
+               var faces = triangulate(edge);
+               return [
+                  ...chamferedwall(side, edge, 0, height, chamfer),
+                  ...level(faces, height, true),
+                  ...level(faces, 0, false)
+               ];
             });
          }
 
          // The frame, as high as the pieces, on top of a base. Without a base it's an open ring.
          // Returns null if the puzzle doesn't fit inside the frame.
-         solidtray(border, crad, height, base, clearance) {
+         solidtray(border, crad, height, base, clearance, chamfer) {
             var width = getwidth(crad, border, this);
             var boardheight = getheight(crad, border, this);
-            var outside = seenfromabove(framepoints(this, width, boardheight, framecorner), boardheight);
-            var opening = seenfromabove(CircleFractalJigsaw.offsetpoints(this.rimarcs(crad, this.origin(border, crad)), crad, clearance / 2), boardheight);
-            if (!opening.every(p => outside.every((a, i) => turn(a, outside[(i + 1) % outside.length], p) > 0))) {
+            var outside = (inset) => seenfromabove(framepoints(this, width, boardheight, framecorner, inset), boardheight);
+            var rim = this.rimarcs(crad, this.origin(border, crad));
+            var opening = (outset) => seenfromabove(CircleFractalJigsaw.offsetpoints(rim, crad, clearance / 2 + outset), boardheight);
+            var outeredge = outside(chamfer);
+            var inneredge = opening(chamfer);
+            if (!inneredge.every(p => outeredge.every((a, i) => turn(a, outeredge[(i + 1) % outeredge.length], p) > 0))) {
                return null;
             }
-            var ring = triangulate(joinopening(outside, opening));
+            var top = base + height;
+            var ring = triangulate(joinopening(outeredge, inneredge));
             return [
-               ...wall(outside, 0, base + height),
-               ...wall([...opening].reverse(), base, base + height),
-               ...level(ring, base + height, true),
-               ...(base > 0 ? level(triangulate(opening), base, true) : []),
-               ...level(base > 0 ? triangulate(outside) : ring, 0, false)
+               ...chamferedwall(outside(0), outeredge, 0, top, chamfer),
+               ...chamferedwall(opening(0).reverse(), [...inneredge].reverse(), base, top, chamfer, base == 0),
+               ...level(ring, top, true),
+               ...(base > 0 ? level(triangulate(opening(0)), base, true) : []),
+               ...level(base > 0 ? triangulate(outeredge) : ring, 0, false)
             ];
          }
 
          // The pieces, with the tray along the shorter side so that both are more likely to fit on one plate.
          // Returns null if there's a frame but it can't make a tray.
-         exportstl(border, crad, height, base, clearance) {
-            var pieces = this.solidpieces(border, crad, height, clearance);
+         exportstl(border, crad, height, base, clearance, chamfer) {
+            var pieces = this.solidpieces(border, crad, height, clearance, chamfer);
             if (omitframe) {
                return stlfile(pieces);
             }
-            var tray = this.solidtray(border, crad, height, base, clearance);
+            var tray = this.solidtray(border, crad, height, base, clearance, chamfer);
             var width = getwidth(crad, border, this);
             var boardheight = getheight(crad, border, this);
             var [right, back] = width < boardheight ? [width, 0] : [0, boardheight];
@@ -989,6 +1000,7 @@
          rounded = $("rounded").checked;
          thickness = parseFloat($("thickness").value);
          pieceheight = parseFloat($("pieceheight").value);
+         chamfer = parseFloat($("chamfer").value);
          baseheight = parseFloat($("baseheight").value);
          clearance = parseFloat($("clearance").value);
       }
@@ -1042,9 +1054,14 @@
             alert("The piece height must be more than 0, the tray base height can't be negative, and the clearance must be from 0 to less than " + maxclearance + " mm.");
             return;
          }
-         var data = jig.exportstl(frame, rad, pieceheight, baseheight, clearance);
+         var maxchamfer = Math.floor(50 * Math.min(pieceheight, maxclearance - clearance)) / 100;
+         if (!(chamfer == 0 || (chamfer > 0 && chamfer < maxchamfer))) {
+            alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece height, clearance and tile radius.");
+            return;
+         }
+         var data = jig.exportstl(frame, rad, pieceheight, baseheight, clearance, chamfer);
          if (!data) {
-            alert("The frame is too narrow or its corners are too round to make a tray.");
+            alert("The frame is too narrow or its corners are too round to make a tray." + (chamfer > 0 ? " A smaller chamfer leaves more room." : ""));
             return;
          }
          save(filename(".stl"), data, "model/stl");
@@ -1097,14 +1114,28 @@
          return [...outside.slice(0, from + 1), ...around, ...outside.slice(from)];
       }
 
-      function wall(points, bottom, top) {
+      // Slopes if it's given a different outline for the top, which must have as many points.
+      function wall(points, bottom, top, toppoints = points) {
          return points.flatMap((p, i) => {
-            var q = points[(i + 1) % points.length];
+            var next = (i + 1) % points.length;
+            var q = points[next];
             return [
-               [[...p, bottom], [...q, bottom], [...q, top]],
-               [[...p, bottom], [...q, top], [...p, top]]
+               [[...p, bottom], [...q, bottom], [...toppoints[next], top]],
+               [[...p, bottom], [...toppoints[next], top], [...toppoints[i], top]]
             ];
          });
+      }
+
+      // A wall that slopes to the edge outline at its top, and at its bottom unless something continues from there.
+      function chamferedwall(side, edge, bottom, top, chamfer, slopebottom = true) {
+         if (chamfer == 0) {
+            return wall(side, bottom, top);
+         }
+         return [
+            ...(slopebottom ? wall(edge, bottom, bottom + chamfer, side) : []),
+            ...wall(side, slopebottom ? bottom + chamfer : bottom, top - chamfer),
+            ...wall(side, top - chamfer, top, edge)
+         ];
       }
 
       function level(triangles, z, faceup) {
@@ -1169,16 +1200,17 @@
          return roundedrect(inset, inset, width - 2 * inset, height - 2 * inset, corner);
       }
 
-      // The outer edge of the frame as a list of points.
-      function framepoints(board, width, height, corner) {
+      // The outer edge of the frame as a list of points. The inset doesn't change how many there are.
+      function framepoints(board, width, height, corner, inset) {
          const steps = 8;
          var sides = board.hexagonal ? 6 : 4;
-         var radius = Math.max(0, Math.min(corner, width / 2, height / 2));
+         var outerradius = Math.max(0, Math.min(corner, width / 2, height / 2));
+         var radius = Math.max(outerradius - inset, outerradius / 2);
          var points = [];
          for (var i = 0; i < sides; i++) {
             var angle = (board.hexagonal ? i : i + 0.5) * 2 * Math.PI / sides;
-            var x = width / 2 + (board.hexagonal ? height / Math.sqrt(3) * Math.cos(angle) : Math.sign(Math.cos(angle)) * width / 2);
-            var y = height / 2 + (board.hexagonal ? height / Math.sqrt(3) * Math.sin(angle) : Math.sign(Math.sin(angle)) * height / 2);
+            var x = width / 2 + (board.hexagonal ? (height - 2 * inset) / Math.sqrt(3) * Math.cos(angle) : Math.sign(Math.cos(angle)) * (width - 2 * inset) / 2);
+            var y = height / 2 + (board.hexagonal ? (height - 2 * inset) / Math.sqrt(3) * Math.sin(angle) : Math.sign(Math.sin(angle)) * (height - 2 * inset) / 2);
             var inwards = radius / Math.cos(Math.PI / sides);
             for (var j = 0; j <= steps; j++) {
                var towards = angle + (2 * j / steps - 1) * Math.PI / sides;
@@ -1360,6 +1392,10 @@
          <div class="setting stl">
             <label for="pieceheight">Piece height:</label>
             <span><input id="pieceheight" type="text" value="3.0" size="4" onchange="update()" /> mm</span>
+         </div>
+         <div class="setting stl">
+            <label for="chamfer">Chamfer:</label>
+            <span><input id="chamfer" type="text" value="0.5" size="4" title="Slopes the top and bottom edges of the pieces and the tray. Use 0 for none." onchange="update()" /> mm</span>
          </div>
          <div class="setting stl" id="baserow">
             <label for="baseheight">Tray base height:</label>
