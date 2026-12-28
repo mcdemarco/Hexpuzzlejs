@@ -1442,10 +1442,18 @@
                }
             }
             var shortage = (length) => Math.max(0, this.minpiecelen - length);
-            this.fixsmallpieces(shortage);
             // Pieces that stay too small end up in the frame, so the fewer tiles they have the better. How many they lack only
             // breaks ties.
-            this.fixsmallpieces(length => shortage(length) && length + shortage(length) / (10 * this.minpiecelen));
+            var loss = (length) => shortage(length) && 10 * this.minpiecelen * length + shortage(length);
+            var totalloss = () => this.pieces.reduce((sum, p) => sum + loss(p.length), 0);
+            var before = { loss: totalloss(), gaps: this.gaps.slice() };
+            this.fixsmallpieces(shortage);
+            // With a minimum of half the tiles, the first piece takes every other tile, and shouldn't be cut up for the rest.
+            if (totalloss() > before.loss) {
+               this.gaps = before.gaps;
+               this.regroup(this.pieces, this.owners.map((o, tile) => tile));
+            }
+            this.fixsmallpieces(loss);
             this.fixlargepieces();
             this.fillgaps();
             this.givesmalltoframe();
