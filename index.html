@@ -9,7 +9,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, maxcolors, separation, pieceheight, chamfer, baseheight;
+      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, maxcolors, separation, pieceheight, chamfer, bottomsonly, baseheight;
       var jig, drawnsize;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -283,7 +283,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "cellshape", "straight", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "baseheight"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "cellshape", "straight", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -519,7 +519,7 @@
                var faces = triangulate(edge);
                return [
                   ...chamferedwall(side, edge, 0, height, chamfer),
-                  ...level(faces, height, true),
+                  ...level(bottomsonly ? triangulate(side) : faces, height, true),
                   ...level(faces, 0, false)
                ];
             });
@@ -536,17 +536,17 @@
             var openings = (outset) => rims.map(rim => seenfromabove(this.offsetpoints(rim, crad, origin, separation / 2 + outset), boardheight));
             var outeredge = outside(chamfer);
             var inneredges = openings(chamfer);
-            if (!fitsinside(inneredges.flat(), outeredge)) {
+            if (!fitsinside(bottomsonly && base > 0 ? openings(0).flat() : inneredges.flat(), outeredge)) {
                return null;
             }
             var top = base + height;
-            var ring = triangulate(joinopenings(outeredge, inneredges));
+            var ring = (outer, inner) => triangulate(joinopenings(outer, inner));
             return [
                ...chamferedwall(outside(0), outeredge, 0, top, chamfer),
                ...openings(0).flatMap((side, i) => chamferedwall([...side].reverse(), [...inneredges[i]].reverse(), base, top, chamfer, base == 0)),
-               ...level(ring, top, true),
+               ...level(bottomsonly ? ring(outside(0), openings(0)) : ring(outeredge, inneredges), top, true),
                ...(base > 0 ? level(openings(0).flatMap(triangulate), base, true) : []),
-               ...level(base > 0 ? triangulate(outeredge) : ring, 0, false)
+               ...level(base > 0 ? triangulate(outeredge) : ring(outeredge, inneredges), 0, false)
             ];
          }
 
@@ -561,10 +561,11 @@
             var edges = outlines(pieces, -separation / 2 - chamfer);
             var outside = omitframe ? outlines(this.rims(crad, origin), separation / 2) : [this.negativeblock(border, crad, separation)];
             var faces = triangulatebetween([...outside, ...edges]);
+            var topfaces = bottomsonly ? triangulatebetween([...outside, ...sides]) : faces;
             return [
                ...outside.flatMap(outline => wall(outline, 0, height)),
                ...sides.flatMap((side, i) => chamferedwall([...side].reverse(), [...edges[i]].reverse(), 0, height, chamfer)),
-               ...level(faces, height, true),
+               ...level(topfaces, height, true),
                ...level(faces, 0, false)
             ];
          }
@@ -581,13 +582,14 @@
             var isflat = (triangle, z) => triangle.every(p => p[2] == z);
             var origin = this.origin(border, crad);
             var boardheight = this.height(crad, border);
-            var frameedge = seenfromabove(framepoints(this, this.width(crad, border), boardheight, framecorner, chamfer), boardheight);
-            var openings = this.rims(crad, origin).map(rim => seenfromabove(this.offsetpoints(rim, crad, origin, separation / 2 + chamfer), boardheight));
+            var topchamfer = bottomsonly ? 0 : chamfer;
+            var frameedge = (inset) => seenfromabove(framepoints(this, this.width(crad, border), boardheight, framecorner, inset), boardheight);
+            var openings = (outset) => this.rims(crad, origin).map(rim => seenfromabove(this.offsetpoints(rim, crad, origin, separation / 2 + outset), boardheight));
             return [
                ...wall(block, 0, top),
                ...tray.filter(t => !isflat(t, 0) && !isflat(t, top)).map(t => [...t].reverse()),
-               ...level(triangulatebetween([block, frameedge, ...openings]), top, true),
-               ...level(triangulatebetween([block, frameedge, ...(base > 0 ? [] : openings)]), 0, false)
+               ...level(triangulatebetween([block, frameedge(topchamfer), ...openings(topchamfer)]), top, true),
+               ...level(triangulatebetween([block, frameedge(chamfer), ...(base > 0 ? [] : openings(chamfer))]), 0, false)
             ];
          }
 
@@ -1655,6 +1657,7 @@
          separation = parseFloat($("separation").value);
          pieceheight = parseFloat($("pieceheight").value);
          chamfer = parseFloat($("chamfer").value);
+         bottomsonly = $("bottomsonly").checked;
          baseheight = parseFloat($("baseheight").value);
       }
 
@@ -1716,7 +1719,7 @@
             alert("The piece thickness must be more than 0, the tray base height can't be negative, and the piece separation must be from 0 to less than " + maxseparation + " mm.");
             return;
          }
-         var maxchamfer = Math.floor(50 * Math.min(pieceheight, maxseparation - separation)) / 100;
+         var maxchamfer = Math.floor(50 * Math.min(bottomsonly ? 2 * pieceheight : pieceheight, maxseparation - separation)) / 100;
          if (!(chamfer == 0 || (chamfer > 0 && chamfer < maxchamfer))) {
             alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece thickness, piece separation and cell size.");
             return;
@@ -1885,15 +1888,16 @@
          });
       }
 
-      // A wall that slopes to the edge outline at its top, and at its bottom unless something continues from there.
+      // A wall that slopes to the edge outline at its top unless only bottoms do, and at its bottom unless something continues
+      // from there.
       function chamferedwall(side, edge, bottom, top, chamfer, slopebottom = true) {
          if (chamfer == 0) {
             return wall(side, bottom, top);
          }
          return [
             ...(slopebottom ? wall(edge, bottom, bottom + chamfer, side) : []),
-            ...wall(side, slopebottom ? bottom + chamfer : bottom, top - chamfer),
-            ...wall(side, top - chamfer, top, edge)
+            ...wall(side, slopebottom ? bottom + chamfer : bottom, bottomsonly ? top : top - chamfer),
+            ...(bottomsonly ? [] : wall(side, top - chamfer, top, edge))
          ];
       }
 
@@ -2149,16 +2153,16 @@
          <div class="setting" id="straightrow">
             <label title="Make straight-edged border pieces."><input id="straight" type="checkbox" onchange="update(); draw();" /> Straighten edges</label>
          </div>
+         <div class="setting">
+            <label><input id="limitcolors" type="checkbox" onchange="updatemaxcolors(); recolor();" /> Limit colors</label>
+            <input id="maxcolors" type="text" value="6" size="4" aria-label="Number of colors" onchange="updatemaxcolors(); recolor();" hidden />
+         </div>
 
 	 <h4>Sizing</h4>
 
 	 <div class="setting">
             <label for="cellsize">Cell size:</label>
             <span><input id="cellsize" type="text" value="12.0" size="4" onchange="update()" /> mm</span>
-         </div>
-         <div class="setting">
-            <label><input id="limitcolors" type="checkbox" onchange="updatemaxcolors(); recolor();" /> Limited colors</label>
-            <input id="maxcolors" type="text" value="6" size="4" aria-label="Number of colors" onchange="updatemaxcolors(); recolor();" hidden />
          </div>
          <div class="setting" id="framerow">
             <label><input id="showframe" type="checkbox" checked onchange="updateshowframe(); draw();" /> Add frame</label>
@@ -2178,7 +2182,10 @@
          </div>
          <div class="setting stl">
             <label for="chamfer">Chamfer:</label>
-            <span><input id="chamfer" type="text" value="0.5" size="4" title="Slopes the top and bottom edges of the pieces and the tray. Use 0 for none." onchange="update()" /> mm</span>
+            <span><input id="chamfer" type="text" value="0.5" size="4" title="Slopes the edges of the pieces and the tray. Use 0 for none." onchange="update()" /> mm</span>
+         </div>
+         <div class="setting stl">
+            <label title="Chamfers only the bottom edges, and leaves the top edges square"><input id="bottomsonly" type="checkbox" onchange="update()" /> Bottoms only</label>
          </div>
          <div class="setting stl" id="baserow">
             <label for="baseheight">Tray base height:</label>
