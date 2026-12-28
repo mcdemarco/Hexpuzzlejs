@@ -20,7 +20,7 @@
       function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
       function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
       function updateshowframe() {
-         $("framesettings").hidden = $("baserow").hidden = !$("showframe").checked;
+         $("framesettings").hidden = $("baserow").hidden = $("negativetray").hidden = !$("showframe").checked;
          update();
       }
       function updatemaxcolors() {
@@ -550,64 +550,54 @@
             ];
          }
 
-         // The opposite of the pieces and the tray, for cutting them out of another object. Without a frame it's only the lines
-         // around the pieces, and with one it's a block that leaves room for both.
-         // Returns null if the puzzle doesn't fit inside the frame.
-         solidnegative(border, crad, height, base, separation, chamfer) {
-            var width = this.width(crad, border);
-            var boardheight = this.height(crad, border);
+         // For cutting the pieces out of another object: the lines around them, or with a frame, everything around them as far as
+         // the negative tray goes, so that both line up on two copies of the object.
+         negativepieces(border, crad, height, separation, chamfer) {
             var origin = this.origin(border, crad);
-            var outlines = (arcslist, distance) => arcslist.map(arcs => seenfromabove(this.offsetpoints(arcs, crad, origin, distance), boardheight));
-            var reversed = (points) => [...points].reverse();
+            var boardheight = this.height(crad, border);
             var pieces = this.pieces.map(p => this.piecearcs(p, crad, origin));
-            var rims = this.rims(crad, origin);
+            var outlines = (arcslist, distance) => arcslist.map(arcs => seenfromabove(this.offsetpoints(arcs, crad, origin, distance), boardheight));
             var sides = outlines(pieces, -separation / 2);
             var edges = outlines(pieces, -separation / 2 - chamfer);
-            var piecewalls = sides.flatMap((side, i) => chamferedwall(reversed(side), reversed(edges[i]), 0, height, chamfer));
-
-            if (omitframe) {
-               var lines = outlines(rims, separation / 2);
-               var faces = triangulatebetween([...lines, ...edges]);
-               return [
-                  ...piecewalls,
-                  ...lines.flatMap(line => wall(line, 0, height)),
-                  ...level(faces, height, true),
-                  ...level(faces, 0, false)
-               ];
-            }
-
-            var [right, back] = this.trayposition(border, crad);
-            var move = (points) => points.map(([x, y]) => [x + right, y + back]);
-            var frameedge = (inset) => move(seenfromabove(framepoints(this, width, boardheight, framecorner, inset), boardheight));
-            var trayedge = frameedge(chamfer);
-            var pocket = outlines(rims, separation / 2).map(move);
-            var pocketedge = outlines(rims, separation / 2 + chamfer).map(move);
-            if (!fitsinside(pocketedge.flat(), trayedge)) {
-               return null;
-            }
-            var [farx, fary] = [width + right + separation, boardheight + back + separation];
-            var block = [[-separation, -separation], [farx, -separation], [farx, fary], [-separation, fary]];
-            var top = base + height;
+            var outside = omitframe ? outlines(this.rims(crad, origin), separation / 2) : [this.negativeblock(border, crad, separation)];
+            var faces = triangulatebetween([...outside, ...edges]);
             return [
-               ...piecewalls,
-               ...wall(block, 0, top),
-               ...chamferedwall(reversed(frameedge(0)), reversed(trayedge), 0, top, chamfer),
-               ...pocket.flatMap((side, i) => chamferedwall(side, pocketedge[i], base, top, chamfer, base == 0)),
-               ...level(triangulatebetween([block, trayedge, ...pocketedge, ...(base > 0 ? [] : edges)]), top, true),
-               ...level(triangulatebetween([block, trayedge, ...edges, ...(base > 0 ? [] : pocketedge)]), 0, false),
-               ...(base > 0 ? level(triangulatebetween(edges), height, false) : []),
-               ...(base > 0 ? level(triangulatebetween(pocket), base, false) : [])
+               ...outside.flatMap(outline => wall(outline, 0, height)),
+               ...sides.flatMap((side, i) => chamferedwall([...side].reverse(), [...edges[i]].reverse(), 0, height, chamfer)),
+               ...level(faces, height, true),
+               ...level(faces, 0, false)
             ];
          }
 
-         // Along the shorter side of the pieces, so that both are more likely to fit on one plate.
-         trayposition(border, crad) {
-            var width = this.width(crad, border);
+         // For cutting the tray out of another object: what's around it, and what's inside it above the base.
+         // Returns null if there's no room for a tray.
+         negativetray(border, crad, height, base, separation, chamfer) {
+            var tray = this.solidtray(border, crad, height, base, separation, chamfer);
+            if (!tray) {
+               return null;
+            }
+            var block = this.negativeblock(border, crad, separation);
+            var top = base + height;
+            var isflat = (triangle, z) => triangle.every(p => p[2] == z);
+            var origin = this.origin(border, crad);
             var boardheight = this.height(crad, border);
-            return width < boardheight ? [width, 0] : [0, boardheight];
+            var frameedge = seenfromabove(framepoints(this, this.width(crad, border), boardheight, framecorner, chamfer), boardheight);
+            var openings = this.rims(crad, origin).map(rim => seenfromabove(this.offsetpoints(rim, crad, origin, separation / 2 + chamfer), boardheight));
+            return [
+               ...wall(block, 0, top),
+               ...tray.filter(t => !isflat(t, 0) && !isflat(t, top)).map(t => [...t].reverse()),
+               ...level(triangulatebetween([block, frameedge, ...openings]), top, true),
+               ...level(triangulatebetween([block, frameedge, ...(base > 0 ? [] : openings)]), 0, false)
+            ];
          }
 
-         // The pieces, with the tray next to them.
+         negativeblock(border, crad, separation) {
+            var right = this.width(crad, border) + separation;
+            var back = this.height(crad, border) + separation;
+            return [[-separation, -separation], [right, -separation], [right, back], [-separation, back]];
+         }
+
+         // The pieces, with the tray along the shorter side so that both are more likely to fit on one plate.
          // Returns null if there's a frame but it can't make a tray.
          exportstl(border, crad, height, base, separation, chamfer) {
             var pieces = this.solidpieces(border, crad, height, separation, chamfer);
@@ -615,7 +605,9 @@
                return stlfile(pieces);
             }
             var tray = this.solidtray(border, crad, height, base, separation, chamfer);
-            var [right, back] = this.trayposition(border, crad);
+            var width = this.width(crad, border);
+            var boardheight = this.height(crad, border);
+            var [right, back] = width < boardheight ? [width, 0] : [0, boardheight];
             return tray && stlfile([...pieces, ...tray.map(t => t.map(([x, y, z]) => [x + right, y + back, z]))]);
          }
 
@@ -1699,9 +1691,9 @@
          return Math.floor(10 * jig.narrowestpart(rad)) / 10;
       }
 
-      function savestl(negative = false) {
+      function savestl(part = "all") {
          var maxseparation = narrowestpart();
-         if (negative && !(separation > 0)) {
+         if (part == "negative-pieces" && !(separation > 0)) {
             alert("The piece separation must be more than 0 to cut the pieces apart.");
             return;
          }
@@ -1714,13 +1706,14 @@
             alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece thickness, piece separation and cell size.");
             return;
          }
-         var solid = negative && jig.solidnegative(frame, rad, pieceheight, baseheight, separation, chamfer);
-         var data = negative ? solid && stlfile(solid) : jig.exportstl(frame, rad, pieceheight, baseheight, separation, chamfer);
+         var solid = part == "negative-pieces" ? jig.negativepieces(frame, rad, pieceheight, separation, chamfer)
+            : part == "negative-tray" ? jig.negativetray(frame, rad, pieceheight, baseheight, separation, chamfer) : null;
+         var data = part == "all" ? jig.exportstl(frame, rad, pieceheight, baseheight, separation, chamfer) : solid && stlfile(solid);
          if (!data) {
             alert("The frame is too narrow or its corners are too round to make a tray." + (chamfer > 0 ? " A smaller chamfer leaves more room." : ""));
             return;
          }
-         save(filename(negative ? "-negative.stl" : ".stl"), data, "model/stl");
+         save(filename(part == "all" ? ".stl" : "-" + part + ".stl"), data, "model/stl");
       }
 
       // Outlines run clockwise with y pointing down. STL has y pointing up and needs them counterclockwise.
@@ -2178,8 +2171,11 @@
             <span><input id="baseheight" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
          </div>
 	 <div class="downloads stl">Download:
-          <button onclick="savestl()" title="The pieces and the tray/frame">STL</button>
-          <button onclick="savestl(true)" title="The opposite of the STL. Add it to another object as a negative part to cut the pieces and the tray/frame out of it.">Negative STL</button>
+          <div>
+            <button onclick="savestl()" title="The pieces and the tray/frame">STL</button>
+            <button onclick="savestl('negative-pieces')" title="Add it to another object as a negative part to cut the pieces out of it">Negative pieces</button>
+            <button id="negativetray" onclick="savestl('negative-tray')" title="Add it to another object as a negative part to cut the tray/frame out of it">Negative tray</button>
+          </div>
 	</div>
 	
 	<h4>SVGs</h4>
