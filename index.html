@@ -9,7 +9,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var puzzle, tileshape, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, maxcolors, thickness, pieceheight, chamfer, baseheight, clearance;
+      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, maxcolors, separation, pieceheight, chamfer, baseheight;
       var jig, drawnsize;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -283,7 +283,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "cellshape", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "chamfer", "baseheight", "clearance"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "cellshape", "straight", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "baseheight"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -363,7 +363,7 @@
       }
 
       // What every kind of jigsaw has in common. Each kind adds its own way to generate the pieces, and says what they look like:
-      // width, height, origin, outline, piecearcs, rims, offsetpath, offsetpoints, cornerreach, narrowestpart, and name.
+      // width, height, origin, outline, piecearcs, rims, trimlines, offsetpath, offsetpoints, cornerreach, narrowestpart, and name.
       class Jigsaw {
          constructor(ncols, nrows, minpiecelen, maxpiecelen) {
             this.hexagonal = false;
@@ -372,6 +372,16 @@
             this.pieces = [];
             this.maxpiecelen = maxpiecelen;
             this.minpiecelen = minpiecelen;
+         }
+
+         // With straight edges, the points around the puzzle are cut off where its outermost tiles meet.
+         trim(outline, crad, origin) {
+            return straight ? trimoutline(outline, this.trimlines(crad, origin)) : outline;
+         }
+
+         outlinepoints(corners, crad, origin) {
+            var sides = corners.map((p, i) => new StraightEdge(p, corners[(i + 1) % corners.length]));
+            return this.trim(sides, crad, origin).map(e => [e.sp.x, e.sp.y]);
          }
 
          exportsvg(border, crad) {
@@ -454,27 +464,27 @@
          }
 
          // Solid lines around openings for the pieces and the frame, with the gaps between pieces filled in.
-         exportsvg_cutout(border, crad, thickness) {
+         exportsvg_cutout(border, crad, separation) {
             var solid = (path) => "<path fill=\"black\" fill-rule=\"evenodd\" stroke=\"none\" d=\"" + path + "\"></path>";
             // Without a frame, the outermost lines need room for their corners.
-            var margin = border + (omitframe ? this.cornerreach(thickness / 2) : thickness / 2);
-            var outercorner = framecorner > 0 ? framecorner + thickness / 2 : 0;
+            var margin = border + (omitframe ? this.cornerreach(separation / 2) : separation / 2);
+            var outercorner = framecorner > 0 ? framecorner + separation / 2 : 0;
             var width = this.width(crad, margin, outercorner);
             var height = this.height(crad, margin);
             var origin = this.origin(margin, crad, outercorner);
 
-            var lines = this.rims(crad, origin).map(rim => this.offsetpath(rim, crad, thickness / 2)).join("");
+            var lines = this.rims(crad, origin).map(rim => this.offsetpath(rim, crad, origin, separation / 2)).join("");
             this.pieces.forEach((p) => {
-               lines += this.offsetpath(this.piecearcs(p, crad, origin), crad, -thickness / 2);
+               lines += this.offsetpath(this.piecearcs(p, crad, origin), crad, origin, -separation / 2);
             });
 
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg height=\"" + height + "mm\" version=\"1.1\" viewBox=\"0 0 " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\">";
             data += solid(lines);
             if (!omitframe) {
-               var innercorner = Math.max(0, framecorner - thickness / 2);
+               var innercorner = Math.max(0, framecorner - separation / 2);
                // The outer corners stay square, so that cutting out the shape trims the frame's rounded corners.
                data += solid(roundedrect(0, 0, width, height, 0) + " "
-                  + frameoutline(this, width, height, thickness, innercorner));
+                  + frameoutline(this, width, height, separation, innercorner));
             }
             return data + "</svg>";
          }
@@ -497,13 +507,13 @@
             return data + "</svg>";
          }
 
-         // Each piece gives up half of the clearance on every side. The chamfer slopes its top and bottom edges.
-         solidpieces(border, crad, height, clearance, chamfer) {
+         // Each piece gives up half of the separation on every side. The chamfer slopes its top and bottom edges.
+         solidpieces(border, crad, height, separation, chamfer) {
             var origin = this.origin(border, crad);
             var boardheight = this.height(crad, border);
             return this.pieces.flatMap((p) => {
                var arcs = this.piecearcs(p, crad, origin);
-               var outline = (inset) => seenfromabove(this.offsetpoints(arcs, crad, -clearance / 2 - inset), boardheight);
+               var outline = (inset) => seenfromabove(this.offsetpoints(arcs, crad, origin, -separation / 2 - inset), boardheight);
                var side = outline(0);
                var edge = outline(chamfer);
                var faces = triangulate(edge);
@@ -517,12 +527,13 @@
 
          // The frame, as high as the pieces, on top of a base. Without a base it's an open ring.
          // Returns null if the puzzle doesn't fit inside the frame.
-         solidtray(border, crad, height, base, clearance, chamfer) {
+         solidtray(border, crad, height, base, separation, chamfer) {
             var width = this.width(crad, border);
             var boardheight = this.height(crad, border);
             var outside = (inset) => seenfromabove(framepoints(this, width, boardheight, framecorner, inset), boardheight);
-            var rims = this.rims(crad, this.origin(border, crad));
-            var openings = (outset) => rims.map(rim => seenfromabove(this.offsetpoints(rim, crad, clearance / 2 + outset), boardheight));
+            var origin = this.origin(border, crad);
+            var rims = this.rims(crad, origin);
+            var openings = (outset) => rims.map(rim => seenfromabove(this.offsetpoints(rim, crad, origin, separation / 2 + outset), boardheight));
             var outeredge = outside(chamfer);
             var inneredges = openings(chamfer);
             if (!inneredges.flat().every(p => outeredge.every((a, i) => turn(a, outeredge[(i + 1) % outeredge.length], p) > 0))) {
@@ -541,12 +552,12 @@
 
          // The pieces, with the tray along the shorter side so that both are more likely to fit on one plate.
          // Returns null if there's a frame but it can't make a tray.
-         exportstl(border, crad, height, base, clearance, chamfer) {
-            var pieces = this.solidpieces(border, crad, height, clearance, chamfer);
+         exportstl(border, crad, height, base, separation, chamfer) {
+            var pieces = this.solidpieces(border, crad, height, separation, chamfer);
             if (omitframe) {
                return stlfile(pieces);
             }
-            var tray = this.solidtray(border, crad, height, base, clearance, chamfer);
+            var tray = this.solidtray(border, crad, height, base, separation, chamfer);
             var width = this.width(crad, border);
             var boardheight = this.height(crad, border);
             var [right, back] = width < boardheight ? [width, 0] : [0, boardheight];
@@ -607,7 +618,10 @@
          // Hexagons lie with flat sides at the top and bottom.
          width(crad, border, corner = framecorner) {
             if (!this.hexagonal) {
-               return (2 * this.ncols + 1) * crad + 2 * border;
+               return (2 * this.ncols + (straight ? -1 : 1)) * crad + 2 * border;
+            }
+            if (omitframe && straight) {
+               return 2 * (this.height(crad, 0) / Math.sqrt(3) + border);
             }
             if (omitframe) {
                return 2 * this.ncols * crad + 2 * border;
@@ -619,12 +633,12 @@
 
          height(crad, border) {
             const sin60 = 0.86602540378443864676372317075294;
-            return 2 * tilereach(crad) + (this.nrows - 1) * 2 * crad * sin60 + 2 * border;
+            return (straight ? 1 : 2) * tilereach(crad) + (this.nrows - 1) * 2 * crad * sin60 + 2 * border;
          }
 
          // How far a line sticks out at its corners, given how far it does along its sides.
          cornerreach(distance) {
-            return tilereach(distance);
+            return straight && !this.hexagonal ? distance : tilereach(distance);
          }
 
          // Where two tiles join.
@@ -661,9 +675,9 @@
 
          // Where the grid starts, given the space around the puzzle.
          origin(border, crad, corner = framecorner) {
-            var y = border + tilereach(crad) - crad;
+            var y = border + (straight ? 0.5 : 1) * tilereach(crad) - crad;
             if (!this.hexagonal) {
-               return { x: border, y: y };
+               return { x: border - (straight ? crad : 0), y: y };
             }
             var spare = this.width(crad, border, corner) - 2 * this.ncols * crad;
             return { x: spare / 2 - hexagonshift(this.nrows) * crad, y: y };
@@ -871,7 +885,19 @@
          outline(tiles, rad, origin) {
             var arcs = this.piecearcs(tiles, rad, origin);
             // An arc starts at the middle of a hexagon's side, which only the two tiles sharing that side have in common.
-            return tileshape == "circle" ? arcs : arcs.map((a, i) => new StraightEdge(arcs.at(i - 1).corner, a.corner, a.startkey));
+            return tileshape == "circle" ? arcs
+               : this.trim(arcs.map((a, i) => new StraightEdge(arcs.at(i - 1).corner, a.corner, a.startkey)), rad, origin);
+         }
+
+         trimlines(rad, origin) {
+            var height = this.height(rad, 0);
+            var y = origin.y + rad + (height - tilereach(rad)) / 2;
+            if (this.hexagonal) {
+               var x = origin.x + (hexagonshift(this.nrows) + this.ncols) * rad;
+               return linesaround(x, y, [1, 3, 5, 7, 9, 11].map(i => [i * Math.PI / 6, height / 2]));
+            }
+            var width = this.width(rad, 0);
+            return linesaround(origin.x + rad + width / 2, y, [0, 1, 2, 3].map(i => [i * Math.PI / 2, (i % 2 ? height : width) / 2]));
          }
 
          addarcs(con, connections, arcs, rad, origin, first) {
@@ -962,7 +988,10 @@
 
          // Every arc meets the next one smoothly, so changing the radii moves the whole outline by an even amount.
          // Hexagons grow and shrink the same way.
-         offsetpath(arcs, rad, offset) {
+         offsetpath(arcs, rad, origin, offset) {
+            if (straight) {
+               return polygonpath(this.offsetpoints(arcs, rad, origin, offset));
+            }
             var data = "";
             arcs.forEach((a, i) => {
                var r = rad + (a.sign ? offset : -offset);
@@ -980,8 +1009,11 @@
          }
 
          // The same outline as a list of points, with each arc split into short straight lines.
-         offsetpoints(arcs, rad, offset) {
+         offsetpoints(arcs, rad, origin, offset) {
             const steps = 6;
+            if (straight) {
+               return offsetpolygon(this.outlinepoints(arcs.map(a => a.corner), rad, origin), offset);
+            }
             return arcs.flatMap((a) => {
                var r = rad + (a.sign ? offset : -offset);
                if (tileshape != "circle") {
@@ -1058,25 +1090,41 @@
          }
 
          width(crad, border) {
-            return 2 * this.ncols * crad + 2 * border;
+            return 2 * this.ncols * crad + 2 * (border - this.trimdepth(crad));
          }
 
          height(crad, border) {
-            return 2 * this.nrows * crad + 2 * border;
+            return 2 * this.nrows * crad + 2 * (border - this.trimdepth(crad));
          }
 
          origin(border, crad) {
-            return { x: border, y: border };
+            return { x: border - this.trimdepth(crad), y: border - this.trimdepth(crad) };
+         }
+
+         // How much of the outermost tiles is cut off for straight edges.
+         trimdepth(crad) {
+            return !straight ? 0 : tileshape == "square" ? crad : (2 - Math.SQRT2) * crad;
+         }
+
+         trimlines(rad, origin) {
+            var width = this.width(rad, 0);
+            var height = this.height(rad, 0);
+            return linesaround(origin.x + this.ncols * rad, origin.y + this.nrows * rad,
+               [0, 1, 2, 3].map(i => [i * Math.PI / 2, (i % 2 ? height : width) / 2]));
          }
 
          // How far a line sticks out at its corners, given how far it does along its sides.
          cornerreach(distance) {
-            return tileshape == "square" ? Math.SQRT2 * distance : distance;
+            return tileshape == "square" && !straight ? Math.SQRT2 * distance : distance;
          }
 
-         // Where a piece crosses a gap.
+         // Where a piece crosses a gap. Squares cut in half for straight edges are narrower where a piece turns, and a single
+         // one in a corner is only a small triangle.
          narrowestpart(crad) {
-            return (tileshape == "square" ? Math.SQRT2 : 2 * (Math.SQRT2 - 1)) * crad;
+            if (straight && tileshape == "square" && this.pieces.some(p => p.length == 1)) {
+               return (2 - Math.SQRT2) * crad;
+            }
+            return (tileshape == "square" && !straight ? Math.SQRT2 : 2 * (Math.SQRT2 - 1)) * crad;
          }
 
          // The gap in a quadrant of a tile, or -1 at the edge of the puzzle. The tile is at the gap's corner 3 - quadrant.
@@ -1149,6 +1197,16 @@
             return Math.max(0, this.minpiecelen - length);
          }
 
+         // The tiles connected to this one, with the size of the part that would come off with each if it were cut from its parent.
+         branches(tile) {
+            var nodes = this.connected(tile);
+            nodes.forEach((n) => { n.size = 1; });
+            for (var i = nodes.length - 1; i > 0; i--) {
+               nodes[i].parent.size += nodes[i].size;
+            }
+            return nodes;
+         }
+
          // Every way for a small piece to join another one. If a third piece is in the way it gets cut in two, and if the
          // result is too large it's divided again somewhere else. The change is in the number of tiles that small pieces lack.
          findjoins(small, maxlen) {
@@ -1171,11 +1229,7 @@
                   join.change += this.shortage(part) + this.shortage(blocking.length - part) - this.shortage(blocking.length);
                }
                if (length > maxlen) {
-                  var nodes = this.connected(join.across);
-                  nodes.forEach((n) => { n.size = 1; });
-                  for (var i = nodes.length - 1; i > 0; i--) {
-                     nodes[i].parent.size += nodes[i].size;
-                  }
+                  var nodes = this.branches(join.across);
                   var fits = (n) => n >= this.minpiecelen && n <= maxlen;
                   var cuts = nodes.filter(n => n.parent && fits(n.size) && fits(length - n.size));
                   if (cuts.length == 0) {
@@ -1246,6 +1300,48 @@
             } while (joined);
          }
 
+         // Cuts pieces that are too large, as evenly as possible. A part that would be too small has to fit onto another piece.
+         fixlargepieces() {
+            // Opening a gap next to a small piece would give it a way out, and it may be about to join the frame.
+            var canopen = (gap) => [0, 1, 2, 3].every(corner => this.owners[this.tileat(gap, corner)].length >= this.minpiecelen);
+            var countsmall = () => this.pieces.filter(p => p.length < this.minpiecelen).length;
+            var cut = (piece) => {
+               var cuts = this.branches(piece[0]).filter(n => n.parent && canopen(n.gap));
+               cuts.forEach((n) => { n.smaller = Math.min(n.size, piece.length - n.size); });
+               cuts.sort((a, b) => b.smaller - a.smaller);
+               var before = { gaps: this.gaps.slice(), owners: this.owners.slice(), pieces: this.pieces, small: countsmall() };
+               return cuts.some((n) => {
+                  var tiles = [n.tile, n.parent.tile];
+                  this.gaps[n.gap] = 0;
+                  this.regroup([piece], tiles);
+                  if (n.smaller >= this.minpiecelen) {
+                     return true;
+                  }
+                  if (piece.length - n.smaller <= this.maxpiecelen) {
+                     var small = this.owners[tiles.find(t => this.owners[t].length == n.smaller)];
+                     var join = this.findjoins(small, this.maxpiecelen).find(j => j.gap != n.gap && j.change < 0 && (!j.cut || canopen(j.cut.gap)));
+                     if (join) {
+                        this.join(join);
+                        if (countsmall() <= before.small) {
+                           return true;
+                        }
+                     }
+                  }
+                  this.gaps = before.gaps.slice();
+                  this.owners = before.owners.slice();
+                  this.pieces = before.pieces;
+                  return false;
+               });
+            };
+            var stuck = new Set();
+            var large;
+            while (large = this.pieces.find(p => p.length > this.maxpiecelen && !stuck.has(p))) {
+               if (!cut(large)) {
+                  stuck.add(large);
+               }
+            }
+         }
+
          // By now every way out of a small piece is crossed by other pieces. Those can't go all the way around it, since that
          // would close a loop, so it's always at the edge of the puzzle and can be part of the frame.
          givesmalltoframe() {
@@ -1285,6 +1381,7 @@
                }
             }
             this.fixsmallpieces();
+            this.fixlargepieces();
             this.fillgaps();
             this.givesmalltoframe();
          }
@@ -1349,22 +1446,22 @@
                case "circle":
                   return arcs;
                case "square":
-                  return arcs.map(a => new StraightEdge(a.sp, a.ep, a.key));
+                  return this.trim(arcs.map(a => new StraightEdge(a.sp, a.ep, a.key)), rad, origin);
                case "octagon":
-                  return arcs.flatMap((a, i) => {
+                  return this.trim(arcs.flatMap((a, i) => {
                      var before = arcs.at(i - 1);
                      var edge = new StraightEdge(...a.corners, a.key);
                      return before.spikes(a) ? [edge] : [new StraightEdge(before.corners[1], a.corners[0], a.startkey), edge];
-                  });
+                  }), rad, origin);
             }
          }
 
          // The corners of an outline with straight sides, leaving out points in the middle of a side.
-         corners(arcs) {
+         corners(arcs, rad, origin) {
             var points = tileshape == "square"
                ? arcs.filter((a, i) => a.sign == arcs.at(i - 1).sign).map(a => a.sp)
                : arcs.flatMap((a, i) => arcs.at(i - 1).spikes(a) ? [a.corners[1]] : a.corners);
-            return points.map(p => [p.x, p.y]);
+            return this.outlinepoints(points, rad, origin);
          }
 
          // The arcs of an outline that's been moved outwards, or inwards if the offset is negative. Where the outline had
@@ -1379,22 +1476,65 @@
             });
          }
 
-         offsetpath(arcs, rad, offset) {
+         offsetpath(arcs, rad, origin, offset) {
             if (tileshape != "circle") {
-               return "M" + offsetpolygon(this.corners(arcs), offset).map(p => p.join(" ")).join(" L ") + " Z ";
+               return polygonpath(offsetpolygon(this.corners(arcs, rad, origin), offset));
             }
             var moved = this.offsetarcs(arcs, rad, offset);
             return "M" + moved[0].at(0).join(" ") + " " + moved.map(a => "A " + a.r + " " + a.r + " 0 0," + a.sign + " " + a.at(1).join(" ") + " ").join("") + "Z ";
          }
 
          // The same outline as a list of points, with each arc split into short straight lines.
-         offsetpoints(arcs, rad, offset) {
+         offsetpoints(arcs, rad, origin, offset) {
             const steps = 9;
             if (tileshape != "circle") {
-               return offsetpolygon(this.corners(arcs), offset);
+               return offsetpolygon(this.corners(arcs, rad, origin), offset);
             }
             return this.offsetarcs(arcs, rad, offset).flatMap(a => Array.from({ length: steps }, (_, i) => a.at(i / steps)));
          }
+      }
+
+      function polygonpath(points) {
+         return "M" + points.map(p => p.join(" ")).join(" L ") + " Z ";
+      }
+
+      // Lines at the given angles and distances from a center. Each is a direction and how far a point can be in that direction.
+      function linesaround(x, y, sides) {
+         return sides.map(([angle, distance]) => {
+            var [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+            return { dx: dx, dy: dy, limit: dx * x + dy * y + distance };
+         });
+      }
+
+      // Cuts off whatever is outside the lines. Only works if none of them divides what's left.
+      function trimoutline(edges, lines) {
+         const tolerance = 1e-6;
+         lines.forEach(({ dx, dy, limit }, side) => {
+            var past = (p) => dx * p.x + dy * p.y - limit;
+            var kept = [];
+            edges.forEach((e) => {
+               var [from, to] = [past(e.sp), past(e.ep)];
+               if (from > tolerance && to > tolerance) {
+                  return;
+               }
+               var part = from / (from - to);
+               var crossing = new Tile(e.sp.x + part * (e.ep.x - e.sp.x), e.sp.y + part * (e.ep.y - e.sp.y));
+               if (from <= tolerance && to <= tolerance) {
+                  kept.push(e);
+               } else if (from < -tolerance) {
+                  kept.push(new StraightEdge(e.sp, crossing, e.key));
+               } else if (to < -tolerance) {
+                  kept.push(new StraightEdge(crossing, e.ep, e.key));
+               }
+            });
+            // The cuts themselves fill in between the edges that are left.
+            edges = kept.flatMap((e, i) => {
+               var next = kept[(i + 1) % kept.length];
+               var gap = Math.hypot(next.sp.x - e.ep.x, next.sp.y - e.ep.y);
+               return gap > tolerance ? [e, new StraightEdge(e.ep, next.sp, "cut " + side + " " + e.key)] : [e];
+            });
+         });
+         return edges;
       }
 
       // Moves every side of a clockwise polygon outwards, or inwards if the offset is negative.
@@ -1435,6 +1575,7 @@
          seed = parseInt($("seed").value);
          puzzle = $("puzzle").value;
          tileshape = $("cellshape").value;
+         straight = $("straight").checked && tileshape != "circle";
          hexagonal = puzzle == "hex" && $("shape").value == "hexagon";
          if (hexagonal) {
             ncols = nrows = 2 * parseInt($("side").value) - 1;
@@ -1449,11 +1590,10 @@
          minp = parseInt($("minpsize").value);
          maxp = parseInt($("maxpsize").value);
          maxcolors = $("limitcolors").checked ? parseInt($("maxcolors").value) : Infinity;
-         thickness = parseFloat($("thickness").value);
+         separation = parseFloat($("separation").value);
          pieceheight = parseFloat($("pieceheight").value);
          chamfer = parseFloat($("chamfer").value);
          baseheight = parseFloat($("baseheight").value);
-         clearance = parseFloat($("clearance").value);
       }
 
 
@@ -1463,6 +1603,7 @@
 
       function update() {
          parse_input();
+         $("straightrow").hidden = tileshape == "circle";
          var board = newjigsaw();
          $("width").innerHTML = Math.round(board.width(rad, frame));
          $("height").innerHTML = Math.round(board.height(rad, frame));
@@ -1484,12 +1625,12 @@
                save(filename("-path.svg"), jig.exportsvg_nooverlap_singlepath(frame, rad));
                break;
             case 3:
-               var maxthickness = narrowestpart();
-               if (!(thickness > 0 && thickness < maxthickness)) {
-                  alert("The cutout line size must be more than 0 and less than " + maxthickness + " mm for this cell size.");
+               var maxseparation = narrowestpart();
+               if (!(separation > 0 && separation < maxseparation)) {
+                  alert("The piece separation must be more than 0 and less than " + maxseparation + " mm for this cell size.");
                   return;
                }
-               save(filename("-cutout.svg"), jig.exportsvg_cutout(frame, rad, thickness));
+               save(filename("-cutout.svg"), jig.exportsvg_cutout(frame, rad, separation));
                break;
             case 4:
                save(filename("-color.svg"), jig.exportsvg_color(frame, rad));
@@ -1498,23 +1639,23 @@
 
       }
 
-      // Thicker lines or a larger clearance would close the narrowest part of a piece.
+      // A larger separation would close the narrowest part of a piece.
       function narrowestpart() {
          return Math.floor(10 * jig.narrowestpart(rad)) / 10;
       }
 
       function savestl() {
-         var maxclearance = narrowestpart();
-         if (!(pieceheight > 0 && baseheight >= 0 && clearance >= 0 && clearance < maxclearance)) {
-            alert("The piece thickness must be more than 0, the tray base height can't be negative, and the clearance must be from 0 to less than " + maxclearance + " mm.");
+         var maxseparation = narrowestpart();
+         if (!(pieceheight > 0 && baseheight >= 0 && separation >= 0 && separation < maxseparation)) {
+            alert("The piece thickness must be more than 0, the tray base height can't be negative, and the piece separation must be from 0 to less than " + maxseparation + " mm.");
             return;
          }
-         var maxchamfer = Math.floor(50 * Math.min(pieceheight, maxclearance - clearance)) / 100;
+         var maxchamfer = Math.floor(50 * Math.min(pieceheight, maxseparation - separation)) / 100;
          if (!(chamfer == 0 || (chamfer > 0 && chamfer < maxchamfer))) {
-            alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece thickness, clearance and cell size.");
+            alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece thickness, piece separation and cell size.");
             return;
          }
-         var data = jig.exportstl(frame, rad, pieceheight, baseheight, clearance, chamfer);
+         var data = jig.exportstl(frame, rad, pieceheight, baseheight, separation, chamfer);
          if (!data) {
             alert("The frame is too narrow or its corners are too round to make a tray." + (chamfer > 0 ? " A smaller chamfer leaves more room." : ""));
             return;
@@ -1792,7 +1933,6 @@
       main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.5em 3em; }
       main > :first-child { min-width: min(28em, 100%); }
       #display { flex: 1 1 20em; min-width: 0; }
-      #scale { margin-left: 0.75em; }
       .setting, .downloads { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25em 0.75em; }
       .setting { min-height: 1.9em; }
       .downloads { margin-bottom: 0.5em; }
@@ -1861,6 +2001,9 @@
                <option value="square" data-puzzles="square">Square</option>
             </select>
          </div>
+         <div class="setting" id="straightrow">
+            <label><input id="straight" type="checkbox" onchange="update(); draw();" /> Straight edges</label>
+         </div>
 
 	 <h4>Sizing</h4>
 
@@ -1880,8 +2023,8 @@
             </div>
          </div>
          <div class="setting">
-            <label for="thickness">Cutout line size:</label>
-            <span><input id="thickness" type="text" value="1.5" size="4" onchange="update()" /> mm</span>
+            <label for="separation">Piece separation:</label>
+            <span><input id="separation" type="text" value="2.0" title="The size of the cutout lines, and of the gaps between the pieces in the STL" size="4" onchange="update()" /> mm</span>
          </div>
 	 <h4 class="stl">STL</h4>
          <div class="setting stl">
@@ -1895,10 +2038,6 @@
          <div class="setting stl" id="baserow">
             <label for="baseheight">Tray base height:</label>
             <span><input id="baseheight" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
-         </div>
-         <div class="setting stl">
-            <label for="clearance">Piece clearance:</label>
-            <span><input id="clearance" type="text" value="0.3" size="4" onchange="update()" /> mm</span>
          </div>
 	 <h4>Downloads</h4>
 
