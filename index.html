@@ -1930,13 +1930,14 @@
       }
    </script>
    <style>
-      main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.5em 3em; }
-      main > :first-child { min-width: min(28em, 100%); }
-      #display { flex: 1 1 20em; min-width: 0; }
+      main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.5em; }
+      main > :first-child { box-sizing: border-box; width: min(25em, 100%); }
+      #display { flex: 1 1 20em; min-width: 0; padding-left: 0; }
       .setting, .downloads { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25em 0.75em; }
       .setting { min-height: 1.9em; }
-      .downloads { margin-bottom: 0.5em; }
-      .setting > :first-child { width: 11em; }
+      .downloads { align-items: baseline; margin-bottom: 0.5em; }
+      .downloads > div { flex: 1; display: flex; flex-wrap: wrap; gap: 0.25em 0.75em; }
+      .setting > :first-child { width: 9.5em; }
       .setting[hidden] { display: none; }
       #framerow { align-items: baseline; }
       #framerow label { line-height: 1.9em; }
@@ -2044,11 +2045,13 @@
 	
 	<h4>SVGs</h4>
 	<div class="downloads">Download:
-          <button onclick="savesvg(4)" title="Colored pieces, can be used as a solution file">Solution</button>
-          <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
-          <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
-          <button onclick="savesvg(1)" title="Shared edges are drawn only once">Shared path</button>
-          <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Cutting path</button>
+          <div>
+            <button onclick="savesvg(4)" title="Colored pieces, can be used as a solution file">Solution</button>
+            <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
+            <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
+            <button onclick="savesvg(1)" title="Shared edges are drawn only once">Shared path</button>
+            <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Cutting path</button>
+          </div>
 	</div>
      </section>
 
