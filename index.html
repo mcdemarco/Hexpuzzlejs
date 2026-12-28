@@ -2370,7 +2370,7 @@
          var mm = (size) => Number(size.toFixed(1)) + " mm";
          var units = hascells(puzzle) ? "cells" : "pieces";
          var even = mm(frame.x) == mm(frame.y);
-         return (hexagonal ? (ncols + 1) / 2 + " " + units + " per side" : ncols + " &times; " + nrows + " " + units) + " of " + mm(2 * rad)
+         return "Fit: " + (hexagonal ? (ncols + 1) / 2 + " " + units + " per side" : ncols + " &times; " + nrows + " " + units) + " of " + mm(2 * rad)
             + (omitframe ? "" : ", frame " + mm(frame.x) + (even ? "" : " at the sides and " + mm(frame.y) + " at the top and bottom"));
       }
 
@@ -2756,11 +2756,14 @@
          //    circle.setAttribute("fill", "none");
          //    $("puzzlecontainer").appendChild(circle);
          // });
+         // Without a separation, the pieces still need lines to tell them apart.
+         var linewidth = Math.max(separation || 0, rad / 40);
          jig.multipaths(frame, rad).forEach((p, i) => {
             var newpath = document.createElementNS($("puzzlecontainer").namespaceURI, "path")
             newpath.setAttribute("d", p);
             newpath.setAttribute("stroke", "black");
-            newpath.setAttribute("stroke-width", rad / 20.0);
+            newpath.setAttribute("stroke-width", linewidth);
+            newpath.setAttribute("stroke-linejoin", "round");
             newpath.setAttribute("fill", jig.colors[i]);
             $("puzzlecontainer").appendChild(newpath);
          });
@@ -2886,18 +2889,18 @@
             <label for="cellsize">Cell size:</label>
             <span><input id="cellsize" type="text" value="12.0" size="4" onchange="update()" /> mm</span>
          </div>
+         <div class="setting" data-puzzles="jigsaw whimsical" hidden>
+            <label for="piecesize">Piece size:</label>
+            <span><input id="piecesize" type="text" value="20.0" size="4" title="The average width and height of a piece, without its tabs" onchange="update()" /> mm</span>
+         </div>
 	 <div class="setting">
             <label for="separation">Piece separation:</label>
-            <span><input id="separation" type="text" value="0.3" title="The size of the cutout lines, and of the gaps between the pieces in the STL" size="4" onchange="update()" /> mm</span>
+            <span><input id="separation" type="text" value="0.3" title="The size of the cutout lines, and of the gaps between the pieces in the STL" size="4" onchange="update(); draw();" /> mm</span>
          </div>
          <div class="setting">
             <label title="Chooses the rows and columns for you, and adjusts the piece and frame sizes to match"><input id="fit" type="checkbox" onchange="update()" /> Fit puzzle to size</label>
             <span id="fitsettings" hidden><input id="fitwidth" type="text" value="200" size="4" aria-label="Width to fit" title="Width (20&ndash;2000)" onchange="limitsize(this, 20, 2000)" /> &times;
                <input id="fitheight" type="text" value="200" size="4" aria-label="Height to fit" title="Height (20&ndash;2000)" onchange="limitsize(this, 20, 2000)" /> mm</span>
-         </div>
-         <div class="setting" data-puzzles="jigsaw whimsical" hidden>
-            <label for="piecesize">Piece size:</label>
-            <span><input id="piecesize" type="text" value="20.0" size="4" title="The average width and height of a piece, without its tabs" onchange="update()" /> mm</span>
          </div>
          <div class="setting" id="framerow">
             <label><input id="showframe" type="checkbox" checked onchange="updateshowframe(); draw();" /> Add frame</label>
