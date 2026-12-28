@@ -1257,10 +1257,6 @@
             });
          }
 
-         shortage(length) {
-            return Math.max(0, this.minpiecelen - length);
-         }
-
          // The tiles connected to this one, with the size of the part that would come off with each if it were cut from its parent.
          branches(tile) {
             var nodes = this.connected(tile);
@@ -1272,7 +1268,7 @@
          }
 
          // Every way for a small piece to join another one. If a third piece is in the way it gets cut in two, and if the
-         // result is too large it's divided again somewhere else. The change is in the number of tiles that small pieces lack.
+         // result is too large it's divided again somewhere else. The change is in the total cost of the pieces.
          findjoins(small, maxlen) {
             var joins = [];
             small.forEach(tile => this.crossings(tile).forEach((join) => {
@@ -1283,14 +1279,14 @@
                var length = small.length + other.length;
                join.pieces = [small, other];
                join.tiles = [tile];
-               join.change = this.shortage(length) - this.shortage(small.length) - this.shortage(other.length);
+               join.change = this.cost(length) - this.cost(small.length) - this.cost(other.length);
                if (this.gaps[join.gap]) {
                   var sides = [this.tileat(join.gap, (join.corner + 1) % 4), this.tileat(join.gap, (join.corner + 3) % 4)];
                   var blocking = this.owners[sides[0]];
                   var part = this.connected(sides[0], join.gap).length;
                   join.pieces.push(blocking);
                   join.tiles.push(...sides);
-                  join.change += this.shortage(part) + this.shortage(blocking.length - part) - this.shortage(blocking.length);
+                  join.change += this.cost(part) + this.cost(blocking.length - part) - this.cost(blocking.length);
                }
                if (length > maxlen) {
                   var nodes = this.branches(join.across);
@@ -1317,10 +1313,11 @@
 
          // Some small pieces are unavoidable: the tiles along the edges share too few gaps for all of them to get out, and there are
          // always at least as many pieces as rows and columns, less one. Trying for longer leaves fewer, but straightens out the rest.
-         fixsmallpieces() {
+         fixsmallpieces(cost) {
+            this.cost = cost;
             var pick = (list) => list[Math.floor(uniform(0, list.length))];
-            var lacking = this.pieces.reduce((sum, p) => sum + this.shortage(p.length), 0);
-            var best = { lacking: lacking, gaps: this.gaps.slice() };
+            var total = this.pieces.reduce((sum, p) => sum + this.cost(p.length), 0);
+            var best = { total: total, gaps: this.gaps.slice() };
             var stuck = new Set();
             const patience = 100;
             var small;
@@ -1338,13 +1335,13 @@
                var join = pick(joins);
                this.join(join);
                stuck.clear();
-               lacking += join.change;
-               if (lacking < best.lacking) {
-                  best = { lacking: lacking, gaps: this.gaps.slice() };
+               total += join.change;
+               if (total < best.total) {
+                  best = { total: total, gaps: this.gaps.slice() };
                   tries = 0;
                }
             }
-            if (lacking > best.lacking) {
+            if (total > best.total) {
                this.gaps = best.gaps;
                this.regroup(this.pieces, this.owners.map((o, tile) => tile));
             }
@@ -1444,7 +1441,11 @@
                   this.createpiece(tile);
                }
             }
-            this.fixsmallpieces();
+            var shortage = (length) => Math.max(0, this.minpiecelen - length);
+            this.fixsmallpieces(shortage);
+            // Pieces that stay too small end up in the frame, so the fewer tiles they have the better. How many they lack only
+            // breaks ties.
+            this.fixsmallpieces(length => shortage(length) && length + shortage(length) / (10 * this.minpiecelen));
             this.fixlargepieces();
             this.fillgaps();
             this.givesmalltoframe();
@@ -1716,7 +1717,7 @@
             return;
          }
          if (!(pieceheight > 0 && baseheight >= 0 && separation >= 0 && separation < maxseparation)) {
-            alert("The piece thickness must be more than 0, the tray base height can't be negative, and the piece separation must be from 0 to less than " + maxseparation + " mm.");
+            alert("The piece thickness must be more than 0, the frame base thickness can't be negative, and the piece separation must be from 0 to less than " + maxseparation + " mm.");
             return;
          }
          var maxchamfer = Math.floor(50 * Math.min(bottomsonly ? 2 * pieceheight : pieceheight, maxseparation - separation)) / 100;
@@ -2188,13 +2189,13 @@
             <label title="Chamfers only the bottom edges, and leaves the top edges square"><input id="bottomsonly" type="checkbox" onchange="update()" /> Bottoms only</label>
          </div>
          <div class="setting stl" id="baserow">
-            <label for="baseheight">Tray base height:</label>
+            <label for="baseheight">Frame base thickness:</label>
             <span><input id="baseheight" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
          </div>
 	 <div class="downloads stl">Download:
           <div>
-            <button onclick="savestl()" title="The pieces and the tray/frame">STL</button>
-            <button onclick="savestl(true)" title="The opposite of the pieces and of the tray/frame, as two objects. Add them to another object as negative parts to cut the puzzle out of it.">Negative STL</button>
+            <button onclick="savestl()" title="The pieces and the (optional) frame">STL</button>
+            <button onclick="savestl(true)" title="Negative parts for cutting the puzzle out of another object.">Negative STL</button>
           </div>
 	</div>
 	
@@ -2202,10 +2203,10 @@
 	<div class="downloads">Download:
           <div>
             <button onclick="savesvg(4)" title="Colored pieces, can be used as a solution file">Solution</button>
-            <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
+            <button onclick="savesvg(1)" title="Shared edges are drawn only once, can be used as a solution file">Shared path</button>
             <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
-            <button onclick="savesvg(1)" title="Shared edges are drawn only once">Shared path</button>
             <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Cutting path</button>
+            <button onclick="savesvg(3)" title="A solid representation with pieces as holes, useful for 3D modeling">Cutout</button>
           </div>
 	</div>
      </section>
