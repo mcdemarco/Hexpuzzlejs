@@ -9,7 +9,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, singlepiece, minp, maxp, whimsy, tabsize, maxcolors, separation, pieceheight, chamfer, bottomsonly, baseheight;
+      var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, singlepiece, minp, maxp, whimsy, tabs, tabsize, maxcolors, separation, pieceheight, chamfer, bottomsonly, baseheight;
       var jig, drawnsize;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -300,7 +300,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "piecesize", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "minpsize", "maxpsize", "whimsy", "tabsize", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "piecesize", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "minpsize", "maxpsize", "whimsy", "showtabs", "tabsize", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -1611,7 +1611,7 @@
          }
       }
 
-      // Rectangular pieces with tabs. Everything is laid out with pieces that are one unit apart, and scaled when it's drawn.
+      // Pieces with tabs. Everything is laid out with pieces that are one unit apart, and scaled when it's drawn.
       class TabbedJigsaw extends Jigsaw {
          constructor(ncols, nrows, whimsy, tabsize) {
             super(ncols, nrows);
@@ -1646,12 +1646,17 @@
             return this.clearance * 2 * crad;
          }
 
+         // The middle of each piece, by row.
+         centers() {
+            const maxshift = 0.35;
+            var shift = () => 0.5 + uniform(-maxshift, maxshift) * this.whimsy;
+            return Array.from({ length: this.nrows }, (_, row) => Array.from({ length: this.ncols }, (_, col) => [col + shift(), row + shift()]));
+         }
+
          // Each piece is the area that's closer to its center than to any other.
          cells() {
             const reach = 3;
-            const maxshift = 0.35;
-            var shift = () => 0.5 + uniform(-maxshift, maxshift) * this.whimsy;
-            var centers = Array.from({ length: this.nrows }, (_, row) => Array.from({ length: this.ncols }, (_, col) => [col + shift(), row + shift()]));
+            var centers = this.centers();
             return centers.flatMap((line, row) => line.map((center, col) => {
                var cell = [[0, 0], [this.ncols, 0], [this.ncols, this.nrows], [0, this.nrows]];
                for (var r = Math.max(0, row - reach); r <= Math.min(this.nrows - 1, row + reach); r++) {
@@ -1752,8 +1757,9 @@
             const attempts = 12;
             var others = [...new Set(edge.pieces.flat().map(side => side.edge))].filter(other => other !== edge);
             var side = rbool() ? 1 : -1;
+            var largest = this.tabradius * (1 + uniform(-0.3, 0.3) * this.whimsy);
             for (var i = 0; i < attempts; i++) {
-               var radius = this.tabradius + (this.smallesttab - this.tabradius) * Math.floor(i / 2) / (attempts / 2 - 1);
+               var radius = largest + (this.smallesttab - largest) * Math.floor(i / 2) / (attempts / 2 - 1);
                var curves = this.tab(edge, Math.max(radius, this.smallesttab), i % 2 ? -side : side);
                if (!curves) {
                   continue;
@@ -1819,10 +1825,11 @@
 
          // A round head on a narrower neck, which curves into the edge on both sides. Returns null if the edge is too short.
          tab(edge, radius, side) {
-            const lean = 0.12;
-            const turn = 0.2;
+            var lean = 0.12 + 0.2 * this.whimsy;
+            var turn = 0.2 + 0.3 * this.whimsy;
+            var shift = 0.05 + 0.15 * this.whimsy;
             var length = Math.hypot(edge.to.x - edge.from.x, edge.to.y - edge.from.y);
-            var middle = length / 2 + uniform(-0.05, 0.05);
+            var middle = length / 2 + uniform(-shift, shift);
             var base = uniform(-0.5, 0.2) * radius;
             var slant = uniform(-lean, lean);
             var [startturn, endturn] = [uniform(-turn, turn), uniform(-turn, turn)];
@@ -1888,6 +1895,154 @@
          }
       }
 
+      // Pieces without tabs, which hold together by growing into each other. The idea comes from
+      // https://github.com/proceduraljigsaw/OrganicPuzzleJs. They're made of small cells that meet in threes, so a piece can't
+      // touch itself or another one at only a point.
+      class GrownJigsaw extends TabbedJigsaw {
+         // The cells are bricks in rows, with their corners moved to make them into uneven hexagons. The rows alternate, and
+         // every other one has longer bricks at its ends. Returns each cell's middle, its corners, and the cells across its sides.
+         smallcells() {
+            const perpiece = 4;
+            const unevenness = 0.06;
+            var size = 1 / perpiece;
+            var columns = perpiece * this.ncols;
+            var rows = Math.round(this.nrows * perpiece * 2 / Math.sqrt(3));
+            var rowheight = this.nrows / rows;
+            var iswall = (row, x) => x == 0 || x == 2 * columns || row >= 0 && row < rows && x % 2 == row % 2 && x > 1 && x < 2 * columns - 1;
+            var walls = (row) => Array.from({ length: 2 * columns + 1 }, (_, x) => x).filter(x => iswall(row, x));
+            var firsts = [];
+            var ncells = 0;
+            for (var row = 0; row < rows; row++) {
+               firsts.push(ncells);
+               ncells += walls(row).length - 1;
+            }
+            var cellat = (row, x) => row < 0 || row >= rows ? -1
+               : firsts[row] + (row % 2 ? Math.min(columns - 2, Math.max(0, Math.floor((x - 1) / 2))) : Math.floor(x / 2));
+
+            var corners = [];
+            for (var line = 0; line <= rows; line++) {
+               for (var x = 0; x <= 2 * columns; x++) {
+                  var [dx, dy] = [uniform(-unevenness, unevenness) * size, uniform(-unevenness, unevenness) * size];
+                  var zigzag = (iswall(line - 1, x) ? -1 : 1) * rowheight / 6;
+                  corners.push({
+                     id: corners.length,
+                     x: x % (2 * columns) ? x * size / 2 + dx : x * size / 2,
+                     y: line % rows ? line * rowheight + (x % (2 * columns) ? zigzag : 0) + dy : line * rowheight
+                  });
+               }
+            }
+            var corner = (line, x) => corners[line * (2 * columns + 1) + x];
+
+            var cells = [];
+            for (var row = 0; row < rows; row++) {
+               var ends = walls(row);
+               for (var i = 0; i < ends.length - 1; i++) {
+                  var [left, right] = [ends[i], ends[i + 1]];
+                  var between = Array.from({ length: right - left + 1 }, (_, k) => left + k);
+                  var top = between.filter(x => x == left || x == right || iswall(row - 1, x));
+                  var bottom = between.filter(x => x == left || x == right || iswall(row + 1, x)).reverse();
+                  cells.push({
+                     x: (left + right) * size / 4,
+                     y: (row + 0.5) * rowheight,
+                     corners: [...top.map(x => corner(row, x)), ...bottom.map(x => corner(row + 1, x))],
+                     across: [
+                        ...top.slice(0, -1).map(x => cellat(row - 1, x)), i == ends.length - 2 ? -1 : cells.length + 1,
+                        ...bottom.slice(1).map(x => cellat(row + 1, x)), i == 0 ? -1 : cells.length - 1
+                     ]
+                  });
+               }
+            }
+            return cells;
+         }
+
+         generate() {
+            var centers = this.centers();
+            var cells = this.smallcells();
+            var owners = cells.map(cell => this.nearest(centers, cell));
+            this.grow(cells, owners, centers.flat());
+            this.trace(cells, owners);
+         }
+
+         // The number of the piece whose center is the nearest.
+         nearest(centers, { x, y }) {
+            const reach = 2;
+            var best = -1;
+            var shortest = Infinity;
+            for (var row = Math.max(0, Math.floor(y) - reach); row <= Math.min(this.nrows - 1, Math.floor(y) + reach); row++) {
+               for (var col = Math.max(0, Math.floor(x) - reach); col <= Math.min(this.ncols - 1, Math.floor(x) + reach); col++) {
+                  var distance = Math.hypot(x - centers[row][col][0], y - centers[row][col][1]);
+                  if (distance < shortest) {
+                     [best, shortest] = [row * this.ncols + col, distance];
+                  }
+               }
+            }
+            return best;
+         }
+
+         // Pieces take small cells from their neighbors, mostly the ones that make fingers.
+         grow(cells, owners, centers) {
+            const sweeps = 12;
+            var reach = 0.8 + 0.7 * this.whimsy;
+            const [smallest, largest] = [0.55, 1.6];
+            const otherwise = 0.1;
+            var sizes = new Array(centers.length).fill(0);
+            owners.forEach((owner) => { sizes[owner]++; });
+            var average = cells.length / centers.length;
+            for (var i = Math.round(sweeps * this.whimsy ** 2 * cells.length); i > 0; i--) {
+               var c = Math.floor(uniform(0, cells.length));
+               var cell = cells[c];
+               var around = cell.across.map(other => other < 0 ? -1 : owners[other]);
+               var loser = owners[c];
+               var others = around.filter(owner => owner >= 0 && owner != loser);
+               if (others.length == 0) {
+                  continue;
+               }
+               var winner = others[Math.floor(uniform(0, others.length))];
+               var count = (piece) => around.filter(owner => owner == piece).length;
+               // If either piece is next to the cell in two places, the change would cut one apart or close the other into a ring.
+               var places = (piece) => around.filter((owner, k) => owner == piece && around.at(k - 1) != piece).length;
+               if (places(loser) == 1 && places(winner) == 1
+                  && sizes[loser] > smallest * average && sizes[winner] < largest * average
+                  && Math.hypot(cell.x - centers[winner][0], cell.y - centers[winner][1]) < reach
+                  && (count(winner) <= 2 && count(loser) >= 3 || random() < otherwise)) {
+                  owners[c] = winner;
+                  sizes[loser]--;
+                  sizes[winner]++;
+               }
+            }
+         }
+
+         // Follows the outline of each piece, and divides it where the piece on the other side changes.
+         trace(cells, owners) {
+            var outlines = Array.from({ length: this.nrows * this.ncols }, () => new Map());
+            cells.forEach((cell, c) => cell.corners.forEach((corner, i) => {
+               var across = cell.across[i] < 0 ? -1 : owners[cell.across[i]];
+               if (across != owners[c]) {
+                  outlines[owners[c]].set(corner, { corner: corner, next: cell.corners[(i + 1) % cell.corners.length], across: across });
+               }
+            }));
+            var isend = (corner) => corner.x % this.ncols == 0 && corner.y % this.nrows == 0;
+            var edges = new Map();
+            this.pieces = outlines.map((outline) => {
+               var steps = [outline.values().next().value];
+               for (var step = outline.get(steps[0].next); step !== steps[0]; step = outline.get(step.next)) {
+                  steps.push(step);
+               }
+               var starts = steps.map((step, i) => step.across != steps.at(i - 1).across || isend(step.corner) ? i : -1).filter(i => i >= 0);
+               return starts.map((start, i) => {
+                  var end = i + 1 < starts.length ? starts[i + 1] : starts[0] + steps.length;
+                  var corners = Array.from({ length: end - start + 1 }, (_, k) => steps[(start + k) % steps.length].corner);
+                  var key = [corners[0].id + "-" + corners[1].id, corners.at(-1).id + "-" + corners.at(-2).id].sort().join("/");
+                  if (!edges.has(key)) {
+                     edges.set(key, { key: key, from: corners[0], to: corners.at(-1), curves: steps[start].across < 0 ? null : smoothcurves(corners) });
+                  }
+                  var edge = edges.get(key);
+                  return { edge: edge, forward: edge.from === corners[0] };
+               });
+            });
+         }
+      }
+
       const curvesteps = [0, 0.25, 0.5, 0.75];
 
       function iscrossing(a, b, c, d) {
@@ -1902,6 +2057,27 @@
       function curvepoints(curves) {
          var end = curves.at(-1).at(-1);
          return [...curves.flatMap(curve => curvesteps.map(t => new CurvedEdge(curve).at(t))), [end.x, end.y]];
+      }
+
+      // Rounds off a path between its two ends. Each corner is only cut within the triangle that it makes with the middles of the
+      // lines on both sides, so paths that don't cross still don't.
+      function smoothcurves(corners) {
+         if (corners.length < 3) {
+            return null;
+         }
+         var points = corners.map((c, i) => {
+            var [before, after] = [corners[i - 1] || c, corners[i + 1] || c];
+            return i == 0 || i == corners.length - 1 ? [c.x, c.y] : [(before.x + 2 * c.x + after.x) / 4, (before.y + 2 * c.y + after.y) / 4];
+         });
+         var towards = (p, q, part) => [p[0] + part * (q[0] - p[0]), p[1] + part * (q[1] - p[1])];
+         var from = points[0];
+         return points.slice(1, -1).map((p, i) => {
+            var next = points[i + 2];
+            var to = i == points.length - 3 ? next : towards(p, next, 0.5);
+            var curve = [from, towards(from, p, 2 / 3), towards(to, p, 2 / 3), to].map(q => new Tile(...q));
+            from = to;
+            return curve;
+         });
       }
 
       // Part of a circle, as Bézier curves.
@@ -2023,6 +2199,7 @@
          framecorner = parseFloat($("framecorner").value);
          rad = parseFloat($(puzzle == "jigsaw" ? "piecesize" : "cellsize").value) / 2;
          whimsy = parseFloat($("whimsy").value) / 100;
+         tabs = $("showtabs").checked;
          tabsize = parseFloat($("tabsize").value) / 100;
          singlepiece = $("singlepiece").checked && puzzle != "jigsaw";
          // Polyomino tiles connect diagonally, so one piece can only reach every other tile. A polyhex piece grows until any
@@ -2041,7 +2218,7 @@
       function newjigsaw() {
          switch (puzzle) {
             case "jigsaw":
-               return new TabbedJigsaw(ncols, nrows, whimsy, tabsize);
+               return tabs ? new TabbedJigsaw(ncols, nrows, whimsy, tabsize) : new GrownJigsaw(ncols, nrows, whimsy, tabsize);
             case "square":
                return new SquareJigsaw(ncols, nrows, minp, maxp);
             default:
@@ -2052,6 +2229,7 @@
       function update() {
          parse_input();
          ["whimsy", "tabsize"].forEach(showslider);
+         $("tabsettings").hidden = $("tabsize").hidden = !tabs;
          $("straightrow").hidden = tileshape == "circle" || puzzle == "jigsaw";
          $("minpsize").disabled = $("maxpsize").disabled = singlepiece;
          var board = newjigsaw();
@@ -2483,12 +2661,12 @@
          </div>
          <div class="setting" data-puzzles="jigsaw" hidden>
             <label for="_whimsy">Whimsy:</label>
-            <span><input id="_whimsy" type="text" value="0" size="4" title="How far the pieces are from a regular grid (0&ndash;100)" onchange="updateslider('whimsy')" /> %</span>
+            <span><input id="_whimsy" type="text" value="0" size="4" title="How uneven the pieces are and, without tabs, how far they grow into each other (0&ndash;100)" onchange="updateslider('whimsy')" /> %</span>
             <input id="whimsy" type="range" value="0" min="0" max="100" step="1" aria-label="Whimsy" oninput="showslider('whimsy')" onchange="update()" />
          </div>
          <div class="setting" data-puzzles="jigsaw" hidden>
-            <label for="_tabsize">Tab size:</label>
-            <span><input id="_tabsize" type="text" value="25" size="4" title="The width of a tab, compared to the piece size (15&ndash;30)" onchange="updateslider('tabsize')" /> %</span>
+            <label title="Without tabs, the pieces grow into each other instead"><input id="showtabs" type="checkbox" checked onchange="update()" /> Add tabs</label>
+            <span id="tabsettings">size: <input id="_tabsize" aria-label="Tab size" type="text" value="25" size="4" title="The width of a tab, compared to the piece size (15&ndash;30)" onchange="updateslider('tabsize')" /> %</span>
             <input id="tabsize" type="range" value="25" min="15" max="30" step="1" aria-label="Tab size" oninput="showslider('tabsize')" onchange="update()" />
          </div>
          <div class="setting" id="cellshaperow" data-puzzles="hex square">
