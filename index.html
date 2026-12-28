@@ -536,7 +536,7 @@
             var openings = (outset) => rims.map(rim => seenfromabove(this.offsetpoints(rim, crad, origin, separation / 2 + outset), boardheight));
             var outeredge = outside(chamfer);
             var inneredges = openings(chamfer);
-            if (!inneredges.flat().every(p => outeredge.every((a, i) => turn(a, outeredge[(i + 1) % outeredge.length], p) > 0))) {
+            if (!fitsinside(inneredges.flat(), outeredge)) {
                return null;
             }
             var top = base + height;
@@ -550,7 +550,64 @@
             ];
          }
 
-         // The pieces, with the tray along the shorter side so that both are more likely to fit on one plate.
+         // The opposite of the pieces and the tray, for cutting them out of another object. Without a frame it's only the lines
+         // around the pieces, and with one it's a block that leaves room for both.
+         // Returns null if the puzzle doesn't fit inside the frame.
+         solidnegative(border, crad, height, base, separation, chamfer) {
+            var width = this.width(crad, border);
+            var boardheight = this.height(crad, border);
+            var origin = this.origin(border, crad);
+            var outlines = (arcslist, distance) => arcslist.map(arcs => seenfromabove(this.offsetpoints(arcs, crad, origin, distance), boardheight));
+            var reversed = (points) => [...points].reverse();
+            var pieces = this.pieces.map(p => this.piecearcs(p, crad, origin));
+            var rims = this.rims(crad, origin);
+            var sides = outlines(pieces, -separation / 2);
+            var edges = outlines(pieces, -separation / 2 - chamfer);
+            var piecewalls = sides.flatMap((side, i) => chamferedwall(reversed(side), reversed(edges[i]), 0, height, chamfer));
+
+            if (omitframe) {
+               var lines = outlines(rims, separation / 2);
+               var faces = triangulatebetween([...lines, ...edges]);
+               return [
+                  ...piecewalls,
+                  ...lines.flatMap(line => wall(line, 0, height)),
+                  ...level(faces, height, true),
+                  ...level(faces, 0, false)
+               ];
+            }
+
+            var [right, back] = this.trayposition(border, crad);
+            var move = (points) => points.map(([x, y]) => [x + right, y + back]);
+            var frameedge = (inset) => move(seenfromabove(framepoints(this, width, boardheight, framecorner, inset), boardheight));
+            var trayedge = frameedge(chamfer);
+            var pocket = outlines(rims, separation / 2).map(move);
+            var pocketedge = outlines(rims, separation / 2 + chamfer).map(move);
+            if (!fitsinside(pocketedge.flat(), trayedge)) {
+               return null;
+            }
+            var [farx, fary] = [width + right + separation, boardheight + back + separation];
+            var block = [[-separation, -separation], [farx, -separation], [farx, fary], [-separation, fary]];
+            var top = base + height;
+            return [
+               ...piecewalls,
+               ...wall(block, 0, top),
+               ...chamferedwall(reversed(frameedge(0)), reversed(trayedge), 0, top, chamfer),
+               ...pocket.flatMap((side, i) => chamferedwall(side, pocketedge[i], base, top, chamfer, base == 0)),
+               ...level(triangulatebetween([block, trayedge, ...pocketedge, ...(base > 0 ? [] : edges)]), top, true),
+               ...level(triangulatebetween([block, trayedge, ...edges, ...(base > 0 ? [] : pocketedge)]), 0, false),
+               ...(base > 0 ? level(triangulatebetween(edges), height, false) : []),
+               ...(base > 0 ? level(triangulatebetween(pocket), base, false) : [])
+            ];
+         }
+
+         // Along the shorter side of the pieces, so that both are more likely to fit on one plate.
+         trayposition(border, crad) {
+            var width = this.width(crad, border);
+            var boardheight = this.height(crad, border);
+            return width < boardheight ? [width, 0] : [0, boardheight];
+         }
+
+         // The pieces, with the tray next to them.
          // Returns null if there's a frame but it can't make a tray.
          exportstl(border, crad, height, base, separation, chamfer) {
             var pieces = this.solidpieces(border, crad, height, separation, chamfer);
@@ -558,9 +615,7 @@
                return stlfile(pieces);
             }
             var tray = this.solidtray(border, crad, height, base, separation, chamfer);
-            var width = this.width(crad, border);
-            var boardheight = this.height(crad, border);
-            var [right, back] = width < boardheight ? [width, 0] : [0, boardheight];
+            var [right, back] = this.trayposition(border, crad);
             return tray && stlfile([...pieces, ...tray.map(t => t.map(([x, y, z]) => [x + right, y + back, z]))]);
          }
 
@@ -1644,8 +1699,12 @@
          return Math.floor(10 * jig.narrowestpart(rad)) / 10;
       }
 
-      function savestl() {
+      function savestl(negative = false) {
          var maxseparation = narrowestpart();
+         if (negative && !(separation > 0)) {
+            alert("The piece separation must be more than 0 to cut the pieces apart.");
+            return;
+         }
          if (!(pieceheight > 0 && baseheight >= 0 && separation >= 0 && separation < maxseparation)) {
             alert("The piece thickness must be more than 0, the tray base height can't be negative, and the piece separation must be from 0 to less than " + maxseparation + " mm.");
             return;
@@ -1655,12 +1714,13 @@
             alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece thickness, piece separation and cell size.");
             return;
          }
-         var data = jig.exportstl(frame, rad, pieceheight, baseheight, separation, chamfer);
+         var solid = negative && jig.solidnegative(frame, rad, pieceheight, baseheight, separation, chamfer);
+         var data = negative ? solid && stlfile(solid) : jig.exportstl(frame, rad, pieceheight, baseheight, separation, chamfer);
          if (!data) {
             alert("The frame is too narrow or its corners are too round to make a tray." + (chamfer > 0 ? " A smaller chamfer leaves more room." : ""));
             return;
          }
-         save(filename(".stl"), data, "model/stl");
+         save(filename(negative ? "-negative.stl" : ".stl"), data, "model/stl");
       }
 
       // Outlines run clockwise with y pointing down. STL has y pointing up and needs them counterclockwise.
@@ -1698,6 +1758,84 @@
             }
          }
          return triangles;
+      }
+
+      // Splits the area between any number of outlines into triangles, going from left to right. The area is in vertical strips,
+      // bottom to top. A strip's chain is the part of its left side that still needs triangles, and never bends inwards.
+      function triangulatebetween(outlines) {
+         var corners = outlines.flatMap((points) => {
+            var around = points.map(p => ({ point: p }));
+            around.forEach((c, i) => c.neighbors = [around[(i + 1) % around.length], around[(i + around.length - 1) % around.length]]);
+            return around;
+         });
+         corners.sort((a, b) => a.point[0] - b.point[0] || a.point[1] - b.point[1]);
+         corners.forEach((c, i) => c.order = i);
+
+         var triangles = [];
+         var strips = [];
+         var side = (a, b, c) => turn(a.point, b.point, c.point);
+         var isabove = (c, edge) => side(edge.from, edge.to, c) > 0;
+         var add = (a, b, c) => triangles.push([a.point, b.point, c.point]);
+         var addtobottom = (chain, c) => {
+            while (chain.length > 1 && side(c, chain[1], chain[0]) > 0) {
+               add(c, chain[1], chain[0]);
+               chain.shift();
+            }
+            chain.unshift(c);
+         };
+         var addtotop = (chain, c) => {
+            while (chain.length > 1 && side(c, chain.at(-1), chain.at(-2)) > 0) {
+               add(c, chain.at(-1), chain.at(-2));
+               chain.pop();
+            }
+            chain.push(c);
+         };
+
+         corners.forEach((c) => {
+            var next = c.neighbors.filter(n => n.order > c.order);
+            if (next.length == 2) {
+               var [lower, upper] = (side(c, next[0], next[1]) > 0 ? next : next.reverse()).map(n => ({ from: c, to: n }));
+               var at = strips.findIndex(s => !isabove(c, s.top));
+               var strip = strips[at];
+               if (strip && isabove(c, strip.bottom)) {
+                  var nearest = strip.chain.reduce((best, d, i, chain) => d.order > chain[best].order ? i : best, 0);
+                  var below = strip.chain.slice(0, nearest + 1);
+                  var above = strip.chain.slice(nearest);
+                  addtotop(below, c);
+                  addtobottom(above, c);
+                  strips.splice(at, 1, { bottom: strip.bottom, top: lower, chain: below }, { bottom: upper, top: strip.top, chain: above });
+               } else {
+                  strips.splice(at < 0 ? strips.length : at, 0, { bottom: lower, top: upper, chain: [c] });
+               }
+               return;
+            }
+            var under = strips.findIndex(s => s.top.to === c);
+            var over = strips.findIndex(s => s.bottom.to === c);
+            if (next.length == 1) {
+               var edge = { from: c, to: next[0] };
+               if (under >= 0) {
+                  addtotop(strips[under].chain, c);
+                  strips[under].top = edge;
+               } else {
+                  addtobottom(strips[over].chain, c);
+                  strips[over].bottom = edge;
+               }
+            } else if (under == over) {
+               strips[under].chain.forEach((d, i, chain) => i > 0 && add(c, d, chain[i - 1]));
+               strips.splice(under, 1);
+            } else {
+               addtotop(strips[under].chain, c);
+               addtobottom(strips[over].chain, c);
+               strips[under].chain.push(...strips[over].chain.slice(1));
+               strips[under].top = strips[over].top;
+               strips.splice(over, 1);
+            }
+         });
+         return triangles;
+      }
+
+      function fitsinside(points, outline) {
+         return points.every(p => outline.every((a, i) => turn(a, outline[(i + 1) % outline.length], p) > 0));
       }
 
       // Cuts from the rightmost point of each opening to the outside or to another opening, which leaves a single outline around
@@ -2041,6 +2179,7 @@
          </div>
 	 <div class="downloads stl">Download:
           <button onclick="savestl()" title="The pieces and the tray/frame">STL</button>
+          <button onclick="savestl(true)" title="The opposite of the STL. Add it to another object as a negative part to cut the pieces and the tray/frame out of it.">Negative STL</button>
 	</div>
 	
 	<h4>SVGs</h4>
