@@ -32,18 +32,28 @@
       function updateshape() {
          var ishex = $("puzzle").value == "hex";
          var ishexagon = ishex && $("shape").value == "hexagon";
-         $("shaperow").hidden = $("hextilerow").hidden = !ishex;
-         $("squaretilerow").hidden = ishex;
+         $("shaperow").hidden = !ishex;
          $("siderow").hidden = !ishexagon;
          $("ncolsrow").hidden = $("nrowsrow").hidden = ishexagon;
+         updatecellshapes();
          update();
       }
-      function updateside() { $("_side").value = $("side").value; update(); }
-      function update_side() { var val = parseInt($("_side").value); if (!isNaN(val)) { $("side").value = val; } updateside(); }
-      function updatencols() { $("_ncols").value = $("ncols").value; update(); }
-      function updatenrows() { $("_nrows").value = $("nrows").value; update(); }
-      function update_ncols() { var val = parseInt($("_ncols").value); if (!isNaN(val)) { $("ncols").value = val; } updatencols(); }
-      function update_nrows() { var val = parseInt($("_nrows").value); if (!isNaN(val)) { $("nrows").value = val; } updatenrows(); }
+
+      // Safari still lists hidden options, so they're disabled too.
+      function updatecellshapes() {
+         var options = Array.from($("cellshape").options);
+         options.forEach((o) => {
+            o.hidden = o.disabled = !o.dataset.puzzles.split(" ").includes($("puzzle").value);
+         });
+         if (options.find(o => o.value == $("cellshape").value).disabled) {
+            $("cellshape").value = options.find(o => !o.disabled).value;
+         }
+      }
+      function limitcount(input, min, max) {
+         var val = parseInt(input.value);
+         input.value = isNaN(val) ? input.defaultValue : Math.min(max, Math.max(min, val));
+         update();
+      }
 
       class Tile {
          constructor(x, y) {
@@ -273,7 +283,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "hextile", "squaretile", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "chamfer", "baseheight", "clearance"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "cellshape", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "chamfer", "baseheight", "clearance"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -303,9 +313,6 @@
          });
          updaterandomize();
          updateshape();
-         updateside();
-         updatencols();
-         updatenrows();
          updateshowframe();
          updatemaxcolors();
          return !settings.generating;
@@ -1427,7 +1434,7 @@
       function parse_input() {
          seed = parseInt($("seed").value);
          puzzle = $("puzzle").value;
-         tileshape = $(puzzle == "square" ? "squaretile" : "hextile").value;
+         tileshape = $("cellshape").value;
          hexagonal = puzzle == "hex" && $("shape").value == "hexagon";
          if (hexagonal) {
             ncols = nrows = 2 * parseInt($("side").value) - 1;
@@ -1479,7 +1486,7 @@
             case 3:
                var maxthickness = narrowestpart();
                if (!(thickness > 0 && thickness < maxthickness)) {
-                  alert("The line thickness must be more than 0 and less than " + maxthickness + " mm for this cell size.");
+                  alert("The cutout line size must be more than 0 and less than " + maxthickness + " mm for this cell size.");
                   return;
                }
                save(filename("-cutout.svg"), jig.exportsvg_cutout(frame, rad, thickness));
@@ -1499,12 +1506,12 @@
       function savestl() {
          var maxclearance = narrowestpart();
          if (!(pieceheight > 0 && baseheight >= 0 && clearance >= 0 && clearance < maxclearance)) {
-            alert("The piece height must be more than 0, the tray base height can't be negative, and the clearance must be from 0 to less than " + maxclearance + " mm.");
+            alert("The piece thickness must be more than 0, the tray base height can't be negative, and the clearance must be from 0 to less than " + maxclearance + " mm.");
             return;
          }
          var maxchamfer = Math.floor(50 * Math.min(pieceheight, maxclearance - clearance)) / 100;
          if (!(chamfer == 0 || (chamfer > 0 && chamfer < maxchamfer))) {
-            alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece height, clearance and cell size.");
+            alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece thickness, clearance and cell size.");
             return;
          }
          var data = jig.exportstl(frame, rad, pieceheight, baseheight, clearance, chamfer);
@@ -1731,9 +1738,11 @@
          const actualsize = 96 / 25.4;
          const margin = 24;
          var section = $("display").getBoundingClientRect();
+         var style = getComputedStyle($("display"));
+         var width = section.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
          var above = $("puzzlecontainer").getBoundingClientRect().top - section.top;
          var room = Math.max(100, window.innerHeight - above - margin);
-         var scale = Math.min(actualsize, section.width / drawnsize.width, room / drawnsize.height);
+         var scale = Math.min(actualsize, width / drawnsize.width, room / drawnsize.height);
          $("puzzlecontainer").setAttribute("width", scale * drawnsize.width);
          $("puzzlecontainer").setAttribute("height", scale * drawnsize.height);
          $("scale").innerHTML = "Shown at " + (scale < actualsize ? Math.round(100 * scale / actualsize) + "% of" : "about")
@@ -1819,19 +1828,16 @@
             </select>
          </div>
          <div class="setting" id="siderow" hidden>
-            <label for="_side">Cells per side:</label>
-            <input id="_side" type="text" value="12" size="10" onchange="update_side()" />
-            <input id="side" type="range" value="12" min="2" max="140" step="1" aria-label="Cells per side" onchange="updateside()" />
+            <label for="side">Cells per side:</label>
+            <span><input id="side" type="text" value="12" size="4" onchange="limitcount(this, 2, 140)" /> (2&ndash;140)</span>
          </div>
          <div class="setting" id="ncolsrow">
-            <label for="_ncols">Cells per row:</label>
-            <input id="_ncols" type="text" value="20" size="10" onchange="update_ncols()" />
-            <input id="ncols" type="range" value="20" min="2" max="250" step="1" aria-label="Cells per row" onchange="updatencols()" />
+            <label for="ncols">Cells per row:</label>
+            <span><input id="ncols" type="text" value="20" size="4" onchange="limitcount(this, 2, 250)" /> (2&ndash;250)</span>
          </div>
          <div class="setting" id="nrowsrow">
-            <label for="_nrows">Rows:</label>
-            <input id="_nrows" type="text" value="20" size="10" onchange="update_nrows()" />
-            <input id="nrows" type="range" value="20" min="2" max="250" step="1" aria-label="Rows" onchange="updatenrows()" />
+            <label for="nrows">Rows:</label>
+            <span><input id="nrows" type="text" value="20" size="4" onchange="limitcount(this, 2, 250)" /> (2&ndash;250)</span>
          </div>
          <div class="setting">
             <label for="seed">Seed:</label>
@@ -1846,19 +1852,13 @@
             <label for="maxpsize">Maximum piece size:</label>
             <span><input id="maxpsize" type="text" value="50" size="4" onchange="update()" /> cells</span>
          </div>
-         <div class="setting" id="hextilerow">
-            <label for="hextile">Cell shape:</label>
-            <select id="hextile" onchange="update(); draw();">
-               <option value="hexagon">Hexagon</option>
-               <option value="circle">Circle</option>
-            </select>
-         </div>
-         <div class="setting" id="squaretilerow" hidden>
-            <label for="squaretile">Cell shape:</label>
-            <select id="squaretile" onchange="update(); draw();">
-               <option value="circle">Circle</option>
-               <option value="octagon">Octagon</option>
-               <option value="square">Square</option>
+         <div class="setting">
+            <label for="cellshape">Cell shape:</label>
+            <select id="cellshape" onchange="update(); draw();">
+               <option value="hexagon" data-puzzles="hex">Hexagon</option>
+               <option value="circle" data-puzzles="hex square">Circle</option>
+               <option value="octagon" data-puzzles="square">Octagon</option>
+               <option value="square" data-puzzles="square">Square</option>
             </select>
          </div>
 
@@ -1880,8 +1880,8 @@
             </div>
          </div>
          <div class="setting">
-            <label for="thickness">Cutout line thickness:</label>
-            <span><input id="thickness" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
+            <label for="thickness">Cutout line size:</label>
+            <span><input id="thickness" type="text" value="1.5" size="4" onchange="update()" /> mm</span>
          </div>
 	 <h4 class="stl">STL</h4>
          <div class="setting stl">
