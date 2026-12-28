@@ -1982,7 +1982,6 @@
          <div class="setting">
             <label for="seed">Seed:</label>
             <input id="seed" type="text" value="0" size="10" onchange="updateseed()" />
-            <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Randomize</label>
          </div>
          <div class="setting">
             <label for="minpsize">Minimum piece size:</label>
@@ -1996,13 +1995,13 @@
             <label for="cellshape">Cell shape:</label>
             <select id="cellshape" onchange="update(); draw();">
                <option value="hexagon" data-puzzles="hex">Hexagon</option>
-               <option value="circle" data-puzzles="hex square">Circle</option>
-               <option value="octagon" data-puzzles="square">Octagon</option>
                <option value="square" data-puzzles="square">Square</option>
+               <option value="octagon" data-puzzles="square">Octagon</option>
+               <option value="circle" data-puzzles="hex square">Circle</option>
             </select>
          </div>
          <div class="setting" id="straightrow">
-            <label><input id="straight" type="checkbox" onchange="update(); draw();" /> Straight edges</label>
+            <label title="Make straight-edged border pieces."><input id="straight" type="checkbox" onchange="update(); draw();" /> Straighten edges</label>
          </div>
 
 	 <h4>Sizing</h4>
@@ -2026,7 +2025,7 @@
             <label for="separation">Piece separation:</label>
             <span><input id="separation" type="text" value="2.0" title="The size of the cutout lines, and of the gaps between the pieces in the STL" size="4" onchange="update()" /> mm</span>
          </div>
-	 <h4 class="stl">STL</h4>
+	 <h4 class="stl">3D Models</h4>
          <div class="setting stl">
             <label for="pieceheight">Piece thickness:</label>
             <span><input id="pieceheight" type="text" value="3.0" size="4" onchange="update()" /> mm</span>
@@ -2039,22 +2038,25 @@
             <label for="baseheight">Tray base height:</label>
             <span><input id="baseheight" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
          </div>
-	 <h4>Downloads</h4>
-
-	 <div class="downloads">SVG:
+	 <div class="downloads stl">Download:
+          <button onclick="savestl()" title="The pieces and the tray/frame">STL</button>
+	</div>
+	
+	<h4>SVGs</h4>
+	<div class="downloads">Download:
           <button onclick="savesvg(4)" title="Colored pieces, can be used as a solution file">Solution</button>
           <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
           <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
           <button onclick="savesvg(1)" title="Shared edges are drawn only once">Shared path</button>
           <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Cutting path</button>
 	</div>
-	<div class="downloads stl">3D model:
-          <button onclick="savestl()" title="The pieces and the tray, side by side">STL</button>
-	</div>
-      </section>
-      <section id="display">
+     </section>
+
+     <section id="display">
 	<p>
           <button onclick="generate()">Generate Puzzle</button>
+	  &nbsp;
+          <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Random seed</label>
 	</p>
         <svg id="puzzlecontainer" overflow="visible"></svg>
         <p>Jigsaw size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span> pieces</p>
@@ -2062,7 +2064,6 @@
 	  <span id="scale"></span>
 	</p>
       </section>
-      
    </main>
 </body>
 
