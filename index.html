@@ -273,7 +273,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "hextile", "squaretile", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "chamfer", "baseheight", "clearance"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cellsize", "hextile", "squaretile", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "chamfer", "baseheight", "clearance"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -356,7 +356,7 @@
       }
 
       // What every kind of jigsaw has in common. Each kind adds its own way to generate the pieces, and says what they look like:
-      // width, height, origin, outline, piecearcs, rimarcs, offsetpath, offsetpoints, cornerreach, narrowestpart, and name.
+      // width, height, origin, outline, piecearcs, rims, offsetpath, offsetpoints, cornerreach, narrowestpart, and name.
       class Jigsaw {
          constructor(ncols, nrows, minpiecelen, maxpiecelen) {
             this.hexagonal = false;
@@ -456,7 +456,7 @@
             var height = this.height(crad, margin);
             var origin = this.origin(margin, crad, outercorner);
 
-            var lines = this.offsetpath(this.rimarcs(crad, origin), crad, thickness / 2);
+            var lines = this.rims(crad, origin).map(rim => this.offsetpath(rim, crad, thickness / 2)).join("");
             this.pieces.forEach((p) => {
                lines += this.offsetpath(this.piecearcs(p, crad, origin), crad, -thickness / 2);
             });
@@ -514,20 +514,20 @@
             var width = this.width(crad, border);
             var boardheight = this.height(crad, border);
             var outside = (inset) => seenfromabove(framepoints(this, width, boardheight, framecorner, inset), boardheight);
-            var rim = this.rimarcs(crad, this.origin(border, crad));
-            var opening = (outset) => seenfromabove(this.offsetpoints(rim, crad, clearance / 2 + outset), boardheight);
+            var rims = this.rims(crad, this.origin(border, crad));
+            var openings = (outset) => rims.map(rim => seenfromabove(this.offsetpoints(rim, crad, clearance / 2 + outset), boardheight));
             var outeredge = outside(chamfer);
-            var inneredge = opening(chamfer);
-            if (!inneredge.every(p => outeredge.every((a, i) => turn(a, outeredge[(i + 1) % outeredge.length], p) > 0))) {
+            var inneredges = openings(chamfer);
+            if (!inneredges.flat().every(p => outeredge.every((a, i) => turn(a, outeredge[(i + 1) % outeredge.length], p) > 0))) {
                return null;
             }
             var top = base + height;
-            var ring = triangulate(joinopening(outeredge, inneredge));
+            var ring = triangulate(joinopenings(outeredge, inneredges));
             return [
                ...chamferedwall(outside(0), outeredge, 0, top, chamfer),
-               ...chamferedwall(opening(0).reverse(), [...inneredge].reverse(), base, top, chamfer, base == 0),
+               ...openings(0).flatMap((side, i) => chamferedwall([...side].reverse(), [...inneredges[i]].reverse(), base, top, chamfer, base == 0)),
                ...level(ring, top, true),
-               ...(base > 0 ? level(triangulate(opening(0)), base, true) : []),
+               ...(base > 0 ? level(openings(0).flatMap(triangulate), base, true) : []),
                ...level(base > 0 ? triangulate(outeredge) : ring, 0, false)
             ];
          }
@@ -928,7 +928,7 @@
          }
 
          // The outline of the whole puzzle, including the gaps between neighboring circles along its edge.
-         rimarcs(rad, origin) {
+         rims(rad, origin) {
             var arcs = new Map();
             var key = (p) => p.x.toFixed(3) + "," + p.y.toFixed(3);
             var isfilled = (v, s) => this.grid.istilevalid(DiagonalConnection.FromPointAndSextant(v, s % 6).p2);
@@ -950,7 +950,7 @@
             for (var arc = arcs.get(key(first.ep)); arc !== first; arc = arcs.get(key(arc.ep))) {
                rim.push(arc);
             }
-            return rim;
+            return [rim];
          }
 
          // Every arc meets the next one smoothly, so changing the radii moves the whole outline by an even amount.
@@ -1036,7 +1036,7 @@
 
       // Circles in straight rows and columns, with a gap between every four of them. A piece grows by crossing a gap to the
       // circle on the other side. Each gap can only be crossed one way, and a gap that isn't crossed goes to one of the tiles
-      // around it, or stays empty if they're circles. Tiles and gaps are numbered row by row, and the corners of a gap clockwise
+      // around it, or stays empty if they aren't square. Tiles and gaps are numbered row by row, and the corners of a gap clockwise
       // from the upper left.
       class SquareJigsaw extends Jigsaw {
          constructor(ncols, nrows, minpiecelen, maxpiecelen) {
@@ -1224,15 +1224,34 @@
                this.regroup(this.pieces, this.owners.map((o, tile) => tile));
             }
 
-            this.pieces.filter(p => p.length < this.minpiecelen).forEach((p) => {
-               if (this.pieces.includes(p)) {
-                  var joins = this.findjoins(p, Infinity).filter(j => j.change < 0);
-                  joins.sort((a, b) => a.change - b.change || a.pieces[1].length - b.pieces[1].length);
-                  if (joins.length) {
-                     this.join(joins[0]);
+            do {
+               var joined = false;
+               this.pieces.filter(p => p.length < this.minpiecelen).forEach((p) => {
+                  if (this.pieces.includes(p)) {
+                     var joins = this.findjoins(p, Infinity).filter(j => j.change < 0);
+                     joins.sort((a, b) => a.change - b.change || a.pieces[1].length - b.pieces[1].length);
+                     if (joins.length) {
+                        this.join(joins[0]);
+                        joined = true;
+                     }
                   }
-               }
-            });
+               });
+            } while (joined);
+         }
+
+         // By now every way out of a small piece is crossed by other pieces. Those can't go all the way around it, since that
+         // would close a loop, so it's always at the edge of the puzzle and can be part of the frame.
+         givesmalltoframe() {
+            var large = this.pieces.filter(p => p.length >= this.minpiecelen);
+            if (large.length) {
+               this.pieces.filter(p => !large.includes(p)).forEach(p => p.forEach((tile) => { this.owners[tile] = null; }));
+               this.pieces = large;
+            }
+         }
+
+         // Whether a gap is crossed by part of the frame.
+         isframe(gap) {
+            return [0, 1, 2, 3].some(corner => this.gaps[gap] >> corner & 1 && !this.owners[this.tileat(gap, corner)]);
          }
 
          // Gives each gap that isn't crossed to a tile next to it. If the tile on the other side is in the same piece,
@@ -1260,6 +1279,7 @@
             }
             this.fixsmallpieces();
             this.fillgaps();
+            this.givesmalltoframe();
          }
 
          arc(tile, rad, origin, quadrant, sign) {
@@ -1268,19 +1288,19 @@
 
          reaches(gap, corner) {
             var crossed = this.gaps[gap] == 0b0101 || this.gaps[gap] == 0b1010;
-            return (crossed || tileshape != "circle") && (this.gaps[gap] >> corner & 1) == 1;
+            return (crossed || tileshape == "square") && (this.gaps[gap] >> corner & 1) == 1;
          }
 
-         // Goes clockwise around each circle, and whenever the piece reaches into a gap, past the circles around that gap.
-         piecearcs(tiles, rad, origin) {
+         // Goes clockwise around each circle, and wherever it's open to a gap, past the closed circles around that gap.
+         trace(start, startquadrant, rad, origin, isopen) {
             var arcs = [];
-            var tile = tiles[0];
-            var quadrant = 3;
+            var tile = start;
+            var quadrant = startquadrant;
             do {
                var gap = this.gapat(tile, quadrant);
-               if (gap >= 0 && this.reaches(gap, 3 - quadrant)) {
+               if (gap >= 0 && isopen(gap, 3 - quadrant)) {
                   var corner = (4 - quadrant) % 4;
-                  while (!this.reaches(gap, corner)) {
+                  while (!isopen(gap, corner)) {
                      arcs.push(this.arc(this.tileat(gap, corner), rad, origin, 3 - corner, 0));
                      corner = (corner + 1) % 4;
                   }
@@ -1290,26 +1310,30 @@
                   arcs.push(this.arc(tile, rad, origin, quadrant, 1));
                }
                quadrant = (quadrant + 3) % 4;
-            } while (tile != tiles[0] || quadrant != 3);
+            } while (tile != start || quadrant != startquadrant);
             return arcs;
          }
 
-         // The outline of the whole puzzle.
-         rimarcs(rad, origin) {
-            var arcs = [];
-            var tile = 0;
-            var quadrant = 1;
-            do {
-               var gap = this.gapat(tile, quadrant);
-               if (gap >= 0) {
-                  tile = this.tileat(gap, (4 - quadrant) % 4);
-                  quadrant = (quadrant + 2) % 4;
-               } else {
-                  arcs.push(this.arc(tile, rad, origin, quadrant, 1));
-                  quadrant = (quadrant + 3) % 4;
-               }
-            } while (tile != 0 || quadrant != 1);
-            return arcs;
+         piecearcs(tiles, rad, origin) {
+            return this.trace(tiles[0], 3, rad, origin, (gap, corner) => this.reaches(gap, corner));
+         }
+
+         // The outline of all the pieces together, or several if parts of the frame reach from one side to another.
+         rims(rad, origin) {
+            var rims = [];
+            var traced = new Set();
+            var isopen = (gap, corner) => !this.isframe(gap) && this.owners[this.tileat(gap, corner)] != null;
+            this.owners.forEach((owner, tile) => {
+               [1, 0, 3, 2].forEach((quadrant) => {
+                  var gap = this.gapat(tile, quadrant);
+                  if (owner && (gap < 0 || this.isframe(gap)) && !traced.has(this.arc(tile, rad, origin, quadrant, 1).key)) {
+                     var arcs = this.trace(tile, quadrant, rad, origin, isopen);
+                     arcs.forEach(a => traced.add(a.key));
+                     rims.push(arcs);
+                  }
+               });
+            });
+            return rims;
          }
 
          outline(tiles, rad, origin) {
@@ -1414,7 +1438,7 @@
          omitframe = !$("showframe").checked;
          frame = omitframe ? 0 : parseFloat($("frame").value);
          framecorner = parseFloat($("framecorner").value);
-         rad = parseFloat($("cradius").value);
+         rad = parseFloat($("cellsize").value) / 2;
          minp = parseInt($("minpsize").value);
          maxp = parseInt($("maxpsize").value);
          maxcolors = $("limitcolors").checked ? parseInt($("maxcolors").value) : Infinity;
@@ -1455,7 +1479,7 @@
             case 3:
                var maxthickness = narrowestpart();
                if (!(thickness > 0 && thickness < maxthickness)) {
-                  alert("The line thickness must be more than 0 and less than " + maxthickness + " mm for this tile radius.");
+                  alert("The line thickness must be more than 0 and less than " + maxthickness + " mm for this cell size.");
                   return;
                }
                save(filename("-cutout.svg"), jig.exportsvg_cutout(frame, rad, thickness));
@@ -1480,7 +1504,7 @@
          }
          var maxchamfer = Math.floor(50 * Math.min(pieceheight, maxclearance - clearance)) / 100;
          if (!(chamfer == 0 || (chamfer > 0 && chamfer < maxchamfer))) {
-            alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece height, clearance and tile radius.");
+            alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece height, clearance and cell size.");
             return;
          }
          var data = jig.exportstl(frame, rad, pieceheight, baseheight, clearance, chamfer);
@@ -1528,14 +1552,32 @@
          return triangles;
       }
 
-      // Cuts from the rightmost point of the opening to the outside, which leaves a single outline around the ring.
-      // Nothing is in the way, because the outside has no dents.
-      function joinopening(outside, opening) {
+      // Cuts from the rightmost point of each opening to the outside or to another opening, which leaves a single outline around
+      // the ring. Nothing is in the way of the first cut, because the outside has no dents.
+      function joinopenings(outside, openings) {
          var rightmost = (points) => points.reduce((best, p, i) => p[0] > points[best][0] ? i : best, 0);
-         var from = rightmost(outside);
-         var to = rightmost(opening);
-         var around = [...opening.slice(to), ...opening.slice(0, to + 1)].reverse();
-         return [...outside.slice(0, from + 1), ...around, ...outside.slice(from)];
+         var crosses = (a, b, c, d) => turn(a, b, c) * turn(a, b, d) <= 0 && turn(c, d, a) * turn(c, d, b) <= 0;
+         var joined = outside;
+         openings.map(points => ({ points: points, at: rightmost(points) }))
+            .sort((a, b) => b.points[b.at][0] - a.points[a.at][0])
+            .forEach(({ points, at }, i, sorted) => {
+               var to = points[at];
+               var from = rightmost(outside);
+               if (i > 0) {
+                  var outlines = [joined, ...sorted.slice(i).map(o => o.points)];
+                  var isclear = (p) => !outlines.some(outline => outline.some((a, k) => {
+                     var b = outline[(k + 1) % outline.length];
+                     return ![a, b].some(q => q === p || q === to) && crosses(p, to, a, b);
+                  }));
+                  var distance = (p) => Math.hypot(p[0] - to[0], p[1] - to[1]);
+                  // The ends of earlier cuts are there twice, and only one of the two would do.
+                  var nearest = joined.filter(p => joined.indexOf(p) == joined.lastIndexOf(p)).sort((a, b) => distance(a) - distance(b));
+                  from = joined.indexOf(nearest.find(isclear));
+               }
+               var around = [...points.slice(at), ...points.slice(0, at + 1)].reverse();
+               joined = [...joined.slice(0, from + 1), ...around, ...joined.slice(from)];
+            });
+         return joined;
       }
 
       // Slopes if it's given a different outline for the top, which must have as many points.
@@ -1752,13 +1794,16 @@
       #framesettings label { display: block; }
       #puzzlecontainer { display: block; margin-bottom: 1em; }
       #seed:read-only { background: #eee; color: #555; }
+      section {padding-left: 3em;}
+      h4 {padding-left: 0; margin-left: -2em;}
    </style>
 </head>
 
 
 <body onload="if (loadsettings()) { generate(); }" onchange="savesettings();" onresize="fitdisplay();">
    <main>
-      <section>
+     <section>
+       	 <h4>Puzzle Settings</h4>
          <div class="setting">
             <label for="puzzle">Puzzle type:</label>
             <select id="puzzle" onchange="updateshape(); generate();">
@@ -1767,21 +1812,21 @@
             </select>
          </div>
          <div class="setting" id="shaperow">
-            <label for="shape">Tile shape:</label>
+            <label for="shape">Puzzle shape:</label>
             <select id="shape" onchange="updateshape()">
                <option value="rectangle">Rectangle</option>
                <option value="hexagon">Hexagon</option>
             </select>
          </div>
          <div class="setting" id="siderow" hidden>
-            <label for="_side">Tiles per side:</label>
+            <label for="_side">Cells per side:</label>
             <input id="_side" type="text" value="12" size="10" onchange="update_side()" />
-            <input id="side" type="range" value="12" min="2" max="140" step="1" aria-label="Tiles per side" onchange="updateside()" />
+            <input id="side" type="range" value="12" min="2" max="140" step="1" aria-label="Cells per side" onchange="updateside()" />
          </div>
          <div class="setting" id="ncolsrow">
-            <label for="_ncols">Tiles per row:</label>
+            <label for="_ncols">Cells per row:</label>
             <input id="_ncols" type="text" value="20" size="10" onchange="update_ncols()" />
-            <input id="ncols" type="range" value="20" min="2" max="250" step="1" aria-label="Tiles per row" onchange="updatencols()" />
+            <input id="ncols" type="range" value="20" min="2" max="250" step="1" aria-label="Cells per row" onchange="updatencols()" />
          </div>
          <div class="setting" id="nrowsrow">
             <label for="_nrows">Rows:</label>
@@ -1794,23 +1839,38 @@
             <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Randomize</label>
          </div>
          <div class="setting">
-            <label for="cradius">Tile radius:</label>
-            <span><input id="cradius" type="text" value="6.0" size="4" onchange="update()" /> mm</span>
+            <label for="minpsize">Minimum piece size:</label>
+            <span><input id="minpsize" type="text" value="4" size="4" onchange="update()" /> cells</span>
+         </div>
+         <div class="setting">
+            <label for="maxpsize">Maximum piece size:</label>
+            <span><input id="maxpsize" type="text" value="50" size="4" onchange="update()" /> cells</span>
          </div>
          <div class="setting" id="hextilerow">
-            <label for="hextile">Tile shape:</label>
+            <label for="hextile">Cell shape:</label>
             <select id="hextile" onchange="update(); draw();">
                <option value="hexagon">Hexagon</option>
                <option value="circle">Circle</option>
             </select>
          </div>
          <div class="setting" id="squaretilerow" hidden>
-            <label for="squaretile">Tile shape:</label>
+            <label for="squaretile">Cell shape:</label>
             <select id="squaretile" onchange="update(); draw();">
                <option value="circle">Circle</option>
                <option value="octagon">Octagon</option>
                <option value="square">Square</option>
             </select>
+         </div>
+
+	 <h4>Sizing</h4>
+
+	 <div class="setting">
+            <label for="cellsize">Cell size:</label>
+            <span><input id="cellsize" type="text" value="12.0" size="4" onchange="update()" /> mm</span>
+         </div>
+         <div class="setting">
+            <label><input id="limitcolors" type="checkbox" onchange="updatemaxcolors(); recolor();" /> Limited colors</label>
+            <input id="maxcolors" type="text" value="6" size="4" aria-label="Number of colors" onchange="updatemaxcolors(); recolor();" hidden />
          </div>
          <div class="setting" id="framerow">
             <label><input id="showframe" type="checkbox" checked onchange="updateshowframe(); draw();" /> Add frame</label>
@@ -1820,23 +1880,12 @@
             </div>
          </div>
          <div class="setting">
-            <label for="minpsize">Minimum piece size:</label>
-            <span><input id="minpsize" type="text" value="4" size="4" onchange="update()" /> tiles</span>
-         </div>
-         <div class="setting">
-            <label for="maxpsize">Maximum piece size:</label>
-            <span><input id="maxpsize" type="text" value="50" size="4" onchange="update()" /> tiles</span>
-         </div>
-         <div class="setting">
-            <label><input id="limitcolors" type="checkbox" onchange="updatemaxcolors(); recolor();" /> Limited colors</label>
-            <input id="maxcolors" type="text" value="6" size="4" aria-label="Number of colors" onchange="updatemaxcolors(); recolor();" hidden />
-         </div>
-         <div class="setting">
             <label for="thickness">Cutout line thickness:</label>
             <span><input id="thickness" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
          </div>
+	 <h4 class="stl">STL</h4>
          <div class="setting stl">
-            <label for="pieceheight">Piece height:</label>
+            <label for="pieceheight">Piece thickness:</label>
             <span><input id="pieceheight" type="text" value="3.0" size="4" onchange="update()" /> mm</span>
          </div>
          <div class="setting stl">
@@ -1851,26 +1900,28 @@
             <label for="clearance">Piece clearance:</label>
             <span><input id="clearance" type="text" value="0.3" size="4" onchange="update()" /> mm</span>
          </div>
-         <p>Jigsaw size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span> pieces</p>
-	<div class="downloads">
-          Download SVG:
-          <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
-          <button onclick="savesvg(1)" title="Shared edges are drawn only once">Non-overlapping</button>
-          <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Single path</button>
+	 <h4>Downloads</h4>
+
+	 <div class="downloads">SVG:
+          <button onclick="savesvg(4)" title="Colored pieces, can be used as a solution file">Solution</button>
           <button onclick="savesvg(3)" title="Solid lines with openings for the pieces">Cutout</button>
-          <button onclick="savesvg(4)" title="Colored pieces, as shown above">Color</button>
+          <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
+          <button onclick="savesvg(1)" title="Shared edges are drawn only once">Shared path</button>
+          <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Cutting path</button>
 	</div>
-	<div class="downloads stl">
-          Download 3D model:
+	<div class="downloads stl">3D model:
           <button onclick="savestl()" title="The pieces and the tray, side by side">STL</button>
 	</div>
       </section>
       <section id="display">
 	<p>
-          <button onclick="generate()">Generate Jigsaw</button>
-          <span id="scale"></span>
+          <button onclick="generate()">Generate Puzzle</button>
 	</p>
         <svg id="puzzlecontainer" overflow="visible"></svg>
+        <p>Jigsaw size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span> pieces</p>
+	<p>
+	  <span id="scale"></span>
+	</p>
       </section>
       
    </main>
