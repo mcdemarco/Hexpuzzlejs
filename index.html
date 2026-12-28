@@ -9,7 +9,7 @@
    <script type="text/javascript">
 
       var seed = 1;
-      var puzzle, tileshape, hexagonal, ncols, nrows, rad, rounded, omitframe, frame, framecorner, minp, maxp, maxcolors, thickness, pieceheight, chamfer, baseheight, clearance;
+      var puzzle, tileshape, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, minp, maxp, maxcolors, thickness, pieceheight, chamfer, baseheight, clearance;
       var jig, drawnsize;
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
       function uniform(min, max) { var r = random(); return min + r * (max - min); }
@@ -32,8 +32,8 @@
       function updateshape() {
          var ishex = $("puzzle").value == "hex";
          var ishexagon = ishex && $("shape").value == "hexagon";
-         $("shaperow").hidden = $("roundedrow").hidden = !ishex;
-         $("tileshaperow").hidden = ishex;
+         $("shaperow").hidden = $("hextilerow").hidden = !ishex;
+         $("squaretilerow").hidden = ishex;
          $("siderow").hidden = !ishexagon;
          $("ncolsrow").hidden = $("nrowsrow").hidden = ishexagon;
          update();
@@ -273,7 +273,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "tileshape", "shape", "side", "ncols", "nrows", "cradius", "rounded", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "chamfer", "baseheight", "clearance"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "cradius", "hextile", "squaretile", "frame", "showframe", "framecorner", "minpsize", "maxpsize", "limitcolors", "maxcolors", "thickness", "pieceheight", "chamfer", "baseheight", "clearance"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -594,7 +594,7 @@
          }
 
          get name() {
-            return "hex-jigsaw-" + (this.hexagonal ? "hex" + (this.ncols + 1) / 2 : this.nrows + "x" + this.ncols);
+            return "polyhex-jigsaw-" + (this.hexagonal ? "hex" + (this.ncols + 1) / 2 : this.nrows + "x" + this.ncols);
          }
 
          // Hexagons lie with flat sides at the top and bottom.
@@ -622,7 +622,7 @@
 
          // Where two tiles join.
          narrowestpart(crad) {
-            return (rounded ? 2 * (Math.sqrt(3) - 1) : 1) * crad;
+            return (tileshape == "circle" ? 2 * (Math.sqrt(3) - 1) : 1) * crad;
          }
 
          possibleconnections(tilestocheck,allpiecetiles) {
@@ -864,7 +864,7 @@
          outline(tiles, rad, origin) {
             var arcs = this.piecearcs(tiles, rad, origin);
             // An arc starts at the middle of a hexagon's side, which only the two tiles sharing that side have in common.
-            return rounded ? arcs : arcs.map((a, i) => new StraightEdge(arcs.at(i - 1).corner, a.corner, a.startkey));
+            return tileshape == "circle" ? arcs : arcs.map((a, i) => new StraightEdge(arcs.at(i - 1).corner, a.corner, a.startkey));
          }
 
          addarcs(con, connections, arcs, rad, origin, first) {
@@ -960,7 +960,7 @@
             arcs.forEach((a, i) => {
                var r = rad + (a.sign ? offset : -offset);
                var move = (p) => (a.cp.x + (p.x - a.cp.x) * r / rad) + " " + (a.cp.y + (p.y - a.cp.y) * r / rad);
-               if (!rounded) {
+               if (tileshape != "circle") {
                   data += (i == 0 ? "M" : "L ") + move(a.corner) + " ";
                   return;
                }
@@ -977,7 +977,7 @@
             const steps = 6;
             return arcs.flatMap((a) => {
                var r = rad + (a.sign ? offset : -offset);
-               if (!rounded) {
+               if (tileshape != "circle") {
                   return [[a.cp.x + (a.corner.x - a.cp.x) * r / rad, a.cp.y + (a.corner.y - a.cp.y) * r / rad]];
                }
                var start = Math.atan2(a.sp.y - a.cp.y, a.sp.x - a.cp.x);
@@ -1035,8 +1035,9 @@
       }
 
       // Circles in straight rows and columns, with a gap between every four of them. A piece grows by crossing a gap to the
-      // circle on the other side. Each gap can only be crossed one way, and a gap that isn't crossed goes to one of the circles
-      // around it. Tiles and gaps are numbered row by row, and the corners of a gap clockwise from the upper left.
+      // circle on the other side. Each gap can only be crossed one way, and a gap that isn't crossed goes to one of the tiles
+      // around it, or stays empty if they're circles. Tiles and gaps are numbered row by row, and the corners of a gap clockwise
+      // from the upper left.
       class SquareJigsaw extends Jigsaw {
          constructor(ncols, nrows, minpiecelen, maxpiecelen) {
             super(ncols, nrows, minpiecelen, maxpiecelen);
@@ -1046,7 +1047,7 @@
          }
 
          get name() {
-            return "square-jigsaw-" + this.nrows + "x" + this.ncols;
+            return "polyomino-jigsaw-" + this.nrows + "x" + this.ncols;
          }
 
          width(crad, border) {
@@ -1265,6 +1266,11 @@
             return new SquareArc(tile % this.ncols, Math.floor(tile / this.ncols), rad, origin, quadrant, sign);
          }
 
+         reaches(gap, corner) {
+            var crossed = this.gaps[gap] == 0b0101 || this.gaps[gap] == 0b1010;
+            return (crossed || tileshape != "circle") && (this.gaps[gap] >> corner & 1) == 1;
+         }
+
          // Goes clockwise around each circle, and whenever the piece reaches into a gap, past the circles around that gap.
          piecearcs(tiles, rad, origin) {
             var arcs = [];
@@ -1272,9 +1278,9 @@
             var quadrant = 3;
             do {
                var gap = this.gapat(tile, quadrant);
-               if (gap >= 0 && this.gaps[gap] & 1 << 3 - quadrant) {
+               if (gap >= 0 && this.reaches(gap, 3 - quadrant)) {
                   var corner = (4 - quadrant) % 4;
-                  while (!(this.gaps[gap] & 1 << corner)) {
+                  while (!this.reaches(gap, corner)) {
                      arcs.push(this.arc(this.tileat(gap, corner), rad, origin, 3 - corner, 0));
                      corner = (corner + 1) % 4;
                   }
@@ -1397,7 +1403,7 @@
       function parse_input() {
          seed = parseInt($("seed").value);
          puzzle = $("puzzle").value;
-         tileshape = $("tileshape").value;
+         tileshape = $(puzzle == "square" ? "squaretile" : "hextile").value;
          hexagonal = puzzle == "hex" && $("shape").value == "hexagon";
          if (hexagonal) {
             ncols = nrows = 2 * parseInt($("side").value) - 1;
@@ -1412,7 +1418,6 @@
          minp = parseInt($("minpsize").value);
          maxp = parseInt($("maxpsize").value);
          maxcolors = $("limitcolors").checked ? parseInt($("maxcolors").value) : Infinity;
-         rounded = $("rounded").checked;
          thickness = parseFloat($("thickness").value);
          pieceheight = parseFloat($("pieceheight").value);
          chamfer = parseFloat($("chamfer").value);
@@ -1576,7 +1581,7 @@
       }
 
       // How far a tile extends above and below its center. Hexagons have corners there, and flat sides at the left and right.
-      function tilereach(crad, round = rounded) {
+      function tilereach(crad, round = tileshape == "circle") {
          return round ? crad : 2 * crad / Math.sqrt(3);
       }
 
@@ -1757,17 +1762,12 @@
          <div class="setting">
             <label for="puzzle">Puzzle type:</label>
             <select id="puzzle" onchange="updateshape(); generate();">
-               <option value="hex">Hex grid</option>
-               <option value="square">Square grid</option>
+               <option value="hex">Polyhex</option>
+               <option value="square">Polyomino</option>
             </select>
          </div>
-         <div class="setting">
-            <label for="seed">Seed:</label>
-            <input id="seed" type="text" value="0" size="10" onchange="updateseed()" />
-            <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Randomize</label>
-         </div>
          <div class="setting" id="shaperow">
-            <label for="shape">Shape:</label>
+            <label for="shape">Tile shape:</label>
             <select id="shape" onchange="updateshape()">
                <option value="rectangle">Rectangle</option>
                <option value="hexagon">Hexagon</option>
@@ -1789,19 +1789,28 @@
             <input id="nrows" type="range" value="20" min="2" max="250" step="1" aria-label="Rows" onchange="updatenrows()" />
          </div>
          <div class="setting">
+            <label for="seed">Seed:</label>
+            <input id="seed" type="text" value="0" size="10" onchange="updateseed()" />
+            <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Randomize</label>
+         </div>
+         <div class="setting">
             <label for="cradius">Tile radius:</label>
             <span><input id="cradius" type="text" value="6.0" size="4" onchange="update()" /> mm</span>
          </div>
-         <div class="setting" id="tileshaperow" hidden>
-            <label for="tileshape">Tile shape:</label>
-            <select id="tileshape" onchange="update(); draw();">
+         <div class="setting" id="hextilerow">
+            <label for="hextile">Tile shape:</label>
+            <select id="hextile" onchange="update(); draw();">
+               <option value="hexagon">Hexagon</option>
+               <option value="circle">Circle</option>
+            </select>
+         </div>
+         <div class="setting" id="squaretilerow" hidden>
+            <label for="squaretile">Tile shape:</label>
+            <select id="squaretile" onchange="update(); draw();">
                <option value="circle">Circle</option>
                <option value="octagon">Octagon</option>
                <option value="square">Square</option>
             </select>
-         </div>
-         <div class="setting" id="roundedrow">
-            <label><input id="rounded" type="checkbox" onchange="update(); draw();" /> Rounded pieces</label>
          </div>
          <div class="setting" id="framerow">
             <label><input id="showframe" type="checkbox" checked onchange="updateshowframe(); draw();" /> Add frame</label>
