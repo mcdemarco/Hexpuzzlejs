@@ -37,7 +37,7 @@
       }
 
       function updateshowframe() {
-         $("framesettings").hidden = $("baserow").hidden = !$("showframe").checked;
+         $("framesettings").hidden = $("baserow").hidden = $("negativeframe").hidden = !$("showframe").checked;
          update();
       }
       function updatemaxcolors() {
@@ -339,7 +339,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "fit", "fitwidth", "fitheight", "cellsize", "piecewidth", "piecelength", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "unique", "mirrored", "minpsize", "maxpsize", "variability", "tabsize", "edgestyle", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "fit", "fitwidth", "fitheight", "cellsize", "piecewidth", "piecelength", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "unique", "mirrored", "minpsize", "maxpsize", "variability", "tabsize", "edgestyle", "limitcolors", "maxcolors", "separation", "pieceheight", "cellchamfer", "piecechamfer", "bottomsonly", "baseheight"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -651,21 +651,6 @@
                ...level(triangulate([block, frameedge(topchamfer), ...openings(topchamfer)]), top, true),
                ...level(triangulate([block, frameedge(chamfer), ...(base > 0 ? [] : openings(chamfer))]), 0, false)
             ];
-         }
-
-         // Both negatives, or only the pieces if there's no frame. They're apart, so that they stay two objects.
-         // Returns null if there's a frame but it can't make a tray.
-         exportnegative(border, crad, height, base, separation, chamfer) {
-            const gap = 5;
-            var pieces = this.negativepieces(border, crad, height, separation, chamfer);
-            if (omitframe) {
-               return stlfile(pieces);
-            }
-            var tray = this.negativetray(border, crad, height, base, separation, chamfer);
-            var width = this.width(crad, border);
-            var boardheight = this.height(crad, border);
-            var [right, back] = width < boardheight ? [width + 2 * separation + gap, 0] : [0, boardheight + 2 * separation + gap];
-            return tray && stlfile([...pieces, ...tray.map(t => t.map(([x, y, z]) => [x + right, y + back, z]))]);
          }
 
          negativeblock(border, crad, separation) {
@@ -2359,7 +2344,7 @@
          maxcolors = $("limitcolors").checked ? parseInt($("maxcolors").value) : Infinity;
          separation = parseFloat($("separation").value);
          pieceheight = parseFloat($("pieceheight").value);
-         chamfer = parseFloat($("chamfer").value);
+         chamfer = parseFloat($(hascells(puzzle) ? "cellchamfer" : "piecechamfer").value);
          bottomsonly = $("bottomsonly").checked;
          baseheight = parseFloat($("baseheight").value);
 
@@ -2584,9 +2569,9 @@
          return Math.floor(10 * jig.narrowestpart(rad)) / 10;
       }
 
-      function savestl(negative = false) {
+      function savestl(type) {
          var maxseparation = narrowestpart();
-         if (negative && !(separation > 0)) {
+         if (type != "puzzle" && !(separation > 0)) {
             alert("The piece separation must be more than 0 to cut the pieces apart.");
             return;
          }
@@ -2599,13 +2584,27 @@
             alert("The chamfer must be 0 for none, or less than " + maxchamfer + " mm for this piece thickness, piece separation and " + sizename() + ".");
             return;
          }
-         var data = negative ? jig.exportnegative(frame, rad, pieceheight, baseheight, separation, chamfer)
-            : jig.exportstl(frame, rad, pieceheight, baseheight, separation, chamfer);
+         var data, ending;
+         switch (type) {
+            case "puzzle":
+               data = jig.exportstl(frame, rad, pieceheight, baseheight, separation, chamfer);
+               ending = ".stl";
+               break;
+            case "negativepieces":
+               data = stlfile(jig.negativepieces(frame, rad, pieceheight, separation, chamfer));
+               ending = "-negative-pieces.stl";
+               break;
+            case "negativeframe":
+               var tray = jig.negativetray(frame, rad, pieceheight, baseheight, separation, chamfer);
+               data = tray && stlfile(tray);
+               ending = "-negative-frame.stl";
+               break;
+         }
          if (!data) {
             alert("The frame is too narrow or its corners are too round to make a frame." + (chamfer > 0 ? " A smaller chamfer leaves more room." : ""));
             return;
          }
-         save(filename(negative ? "-negative.stl" : ".stl"), data, "model/stl");
+         save(filename(ending), data, "model/stl");
       }
 
       // Outlines run clockwise with y pointing down. STL has y pointing up and needs them counterclockwise.
@@ -3139,9 +3138,13 @@
             <label for="pieceheight">Piece thickness:</label>
             <span><input id="pieceheight" type="text" value="3.0" size="4" onchange="update()" /> mm</span>
          </div>
-         <div class="setting stl">
-           <label for="chamfer">Chamfer:</label>
-           <span><input id="chamfer" type="text" value="0.5" size="4" title="Smooths the corners and edges of the pieces and the frame. Use 0 for none." onchange="update()" /> mm</span>
+         <div class="setting stl" data-puzzles="hex square">
+           <label for="cellchamfer">Chamfer:</label>
+           <span><input id="cellchamfer" type="text" value="0.5" size="4" title="Smooths the corners and edges of the pieces and the frame. Use 0 for none." onchange="update()" /> mm</span>
+	 </div>
+         <div class="setting stl" data-puzzles="jigsaw whimsical" hidden>
+           <label for="piecechamfer">Chamfer:</label>
+           <span><input id="piecechamfer" type="text" value="0" size="4" title="Smooths the corners and edges of the pieces and the frame. Use 0 for none." onchange="update()" /> mm</span>
 	 </div>
          <div class="setting stl">
 	   <span>&nbsp;</span>
@@ -3153,8 +3156,9 @@
          </div>
 	 <div class="downloads stl">Download:
           <div>
-            <button onclick="savestl()" title="The pieces and the (optional) frame">STL</button>
-            <button onclick="savestl(true)" title="Negative parts for cutting the puzzle out of another object.">Negative STL</button>
+            <button onclick="savestl('puzzle')" title="The pieces and the (optional) frame">STL</button>
+            <button onclick="savestl('negativepieces')" title="Negative part for cutting the pieces out of another object">Negative pieces</button>
+            <button id="negativeframe" onclick="savestl('negativeframe')" title="Negative part for cutting the frame out of another object">Negative frame</button>
           </div>
 	</div>
 	
