@@ -2301,19 +2301,11 @@
       }
 
       // save function pieced together from here: https://stackoverflow.com/questions/19327749/javascript-blob-filename-without-link
-      function save(filename, data, type = "text/csv") {
-         var blob = new Blob([data], { type: type });
-         if (window.navigator.msSaveOrOpenBlob) {
-            window.navigator.msSaveBlob(blob, filename);
-         }
-         else {
-            var elem = window.document.createElement('a');
-            elem.href = window.URL.createObjectURL(blob);
-            elem.download = filename;
-            document.body.appendChild(elem);
-            elem.click();
-            document.body.removeChild(elem);
-         }
+      function save(filename, data, type = "image/svg+xml") {
+         var url = URL.createObjectURL(new Blob([data], { type: type }));
+         Object.assign(document.createElement("a"), { href: url, download: filename }).click();
+         // The browser may still be reading the data after the click.
+         setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
 
 
