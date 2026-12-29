@@ -3433,7 +3433,7 @@
 
       <h4>Sizing</h4>
       
-      <p>The overall proportions of a puzzle are determined by the number of rows and pieces (for jigsaw and whimsical puzzles) or cells (for polyhex and polyomino puzzles) per row.  For a hexagonal puzzle, it is instead determined by the number of pieces (whimsical) or cells (polyhex) per size of the hexagon.  The exact measurements in millimeters are then calculated using the following values:</p>
+      <p>The overall proportions of a puzzle are determined by the number of rows and pieces (for jigsaw and whimsical puzzles) or cells (for polyhex and polyomino puzzles) per row.  For a hexagonal puzzle, it is instead determined by the number of pieces (whimsical) or cells (polyhex) per side of the hexagon.  The exact measurements in millimeters are then calculated using the following values:</p>
       
       <ul>
          <li><strong>Cell size:</strong> The distance across a single cell of a polyhex or polyomino puzzle piece.</li>
@@ -3473,23 +3473,21 @@
           The STL-specific settings are:
         
         <ul>
-          <li></li>
-          <li></li>
+          <li><strong>Piece thickness:</strong> The height of the pieces.</li>
+          <li><strong>Frame base thickness:</strong> By adding a base to the (optional) frame, it can be printed as a tray that holds the assembled puzzle.
+            The height of the sides above the base is determined by the piece thickness. Use 0 for an open frame with no base.</li>
+          <li><strong>Chamfer:</strong> How much to smooth the top and bottom edges of the pieces and frame. Use 0 for none.</li>
+          <li><strong>Bottoms only:</strong> This setting applies chamfers only to the bottom edges, and leaves the top edges square. It is intended for puzzles cut out of a picture that might be sensitive to chamfering, such as a HueForge.</li>
         </ul>
 
-        <p>The main download is <strong>STL</strong>, which includes the puzzle, and, if frame is on, a separate frame for the puzzle.
-          You may need to split the STL to objects in your slicer to fit them on the bed.
-          Also available for download is <strong>Negative pieces</strong>,
-          for cutting the puzzle out of another 3D model, typically a picture, in your slicer.
-          In this case the pieces should be least as thick as your model.
-          If Add frame is selected, a separate <strong>Negative frame</strong> may be downloaded, in case you are cutting the frame out of the same model.
+        <p>The main download is <strong>STL</strong>, which includes the puzzle, and, if frame is on, a frame for the puzzle.
+          (If the frame is present or the puzzle is large, you may need to split the STL to objects in your slicer to move items to separate plates.)
+          Also available for download is an STL of <strong>Negative pieces</strong>,
+          for cutting the puzzle out of another 3D model, typically a picture, using your slicer.  (Try adding it as a negative part.)
+          In this case the pieces should be at least as thick as your model, and it is harmless to make them thicker than it.
+          If Add frame is selected, a separate <strong>Negative frame</strong> may be downloaded, in case you want to cut the frame out of the model.
         </p>
 
-          
-    <!--      tray that holds the pieces, or an open
-            ring if you set its base thickness to 0. The pieces and the frame are next to each other, so they take up more
-            room than the finished puzzle.
-        -->
       </div>
       
       <h3>Credits</h3>
