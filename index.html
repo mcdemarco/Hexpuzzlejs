@@ -47,13 +47,14 @@
          update();
       }
       function updateshape() {
-         var ishex = $("puzzle").value == "hex";
-         var ishexagon = ishex && $("shape").value == "hexagon";
-         $("shaperow").hidden = !ishex;
+         var ishexagon = isfor($("shaperow"), $("puzzle").value) && $("shape").value == "hexagon";
          $("siderow").hidden = !ishexagon;
+         $("piecelengthsetting").hidden = ishexagon;
          $("ncolsrow").hidden = $("nrowsrow").hidden = ishexagon;
          document.querySelectorAll("[data-puzzles]:not(option)").forEach(row => row.hidden = !isfor(row, $("puzzle").value));
-         $("ncolslabel").innerHTML = (hascells($("puzzle").value) ? "Cells" : "Pieces") + " per row:";
+         var units = hascells($("puzzle").value) ? "Cells" : "Pieces";
+         $("ncolslabel").innerHTML = units + " per row:";
+         $("sidelabel").innerHTML = units + " per side:";
          updatecellshapes();
          update();
       }
@@ -772,9 +773,7 @@
             if (omitframe) {
                return 2 * this.ncols * crad + 2 * border.x;
             }
-            var apothem = this.height(crad, border) / 2;
-            var pointtocenter = 2 * apothem / Math.sqrt(3);
-            return 2 * (pointtocenter - Math.min(corner, apothem) * (2 / Math.sqrt(3) - 1));
+            return hexagonwidth(this.height(crad, border), corner);
          }
 
          height(crad, border) {
@@ -2055,7 +2054,7 @@
             var owners = cells.map(cell => this.nearest(centers, cell));
             this.joinstrays(cells, owners);
             this.grow(cells, owners, centers.flat());
-            this.trace(cells, owners);
+            this.trace(cells, owners, centers.flat().length);
          }
 
          // The number of the piece whose center is the nearest.
@@ -2139,8 +2138,8 @@
          }
 
          // Follows the outline of each piece, and divides it where the piece on the other side changes.
-         trace(cells, owners) {
-            var outlines = Array.from({ length: this.nrows * this.ncols }, () => new Map());
+         trace(cells, owners, npieces) {
+            var outlines = Array.from({ length: npieces }, () => new Map());
             cells.forEach((cell, c) => cell.corners.forEach((corner, i) => {
                var across = cell.across[i] < 0 ? -1 : owners[cell.across[i]];
                if (across != owners[c]) {
@@ -2168,6 +2167,146 @@
                   }
                   return { edge: edges.get(key), forward: edges.get(key).from === corners[0] };
                });
+            });
+         }
+      }
+
+      // The number of rows is odd, and the middle one is the longest. Lies with flat sides at the top and bottom.
+      class WhimsicalHexagon extends WhimsicalJigsaw {
+         constructor(nrows, variability) {
+            super(nrows, nrows, { x: 1, y: 1 }, variability);
+            this.hexagonal = true;
+            this.perside = (nrows + 1) / 2;
+            // The length of a side, for pieces with the same area as square ones.
+            this.side = Math.sqrt(2 * (3 * this.perside * (this.perside - 1) + 1) / (3 * Math.sqrt(3)));
+            this.middle = { x: this.side, y: this.side * Math.sqrt(3) / 2 };
+         }
+
+         get name() {
+            return "whimsical-jigsaw-hex" + this.perside;
+         }
+
+         width(crad, border, corner = framecorner) {
+            return omitframe ? 4 * this.middle.x * crad + 2 * border.x : hexagonwidth(this.height(crad, border), corner);
+         }
+
+         height(crad, border) {
+            return 4 * this.middle.y * crad + 2 * border.y;
+         }
+
+         origin(border, crad) {
+            return { x: this.width(crad, border) / 2 - 2 * this.middle.x * crad, y: border.y };
+         }
+
+         cornerreach(distance) {
+            return 2 * distance / Math.sqrt(3);
+         }
+
+         corners() {
+            return [0, 1, 2, 3, 4, 5].map(i => ({
+               x: this.middle.x + this.side * Math.cos(i * Math.PI / 3),
+               y: this.middle.y + this.side * Math.sin(i * Math.PI / 3)
+            }));
+         }
+
+         rims(crad, origin) {
+            var corners = this.corners().map(c => new Tile(origin.x + 2 * crad * c.x, origin.y + 2 * crad * c.y));
+            return [corners.map((c, i) => new StraightEdge(c, corners[(i + 1) % 6], "rim " + i))];
+         }
+
+         // The distance between the centers of neighboring pieces, and between rows of them.
+         get spacing() {
+            var across = Math.sqrt(2 / Math.sqrt(3));
+            return { across: across, down: across * Math.sqrt(3) / 2 };
+         }
+
+         // The middle of each piece, by row, and its number.
+         centers() {
+            const maxshift = 0.35;
+            var shift = () => uniform(-maxshift, maxshift) * this.variability;
+            var { across, down } = this.spacing;
+            var count = 0;
+            return Array.from({ length: this.nrows }, (_, row) => {
+               var length = this.nrows - Math.abs(row + 1 - this.perside);
+               return Array.from({ length: length }, (_, i) =>
+                  [this.middle.x + (i - (length - 1) / 2) * across + shift(), this.middle.y + (row + 1 - this.perside) * down + shift(), count++]);
+            });
+         }
+
+         nearest(centers, { x, y }) {
+            const reach = 2;
+            var { across, down } = this.spacing;
+            var middlerow = Math.round((y - this.middle.y) / down) + this.perside - 1;
+            var best = -1;
+            var shortest = Infinity;
+            centers.slice(Math.max(0, middlerow - reach), middlerow + reach + 1).forEach((line) => {
+               var i = Math.round((x - this.middle.x) / across + (line.length - 1) / 2);
+               line.slice(Math.max(0, i - reach), Math.max(0, i + reach + 1)).forEach(([centerx, centery, number]) => {
+                  var distance = Math.hypot(x - centerx, y - centery);
+                  if (distance < shortest) {
+                     [best, shortest] = [number, distance];
+                  }
+               });
+            });
+            return best;
+         }
+
+         // The cells are hexagons with their corners moved, in the same kind of arrangement as the pieces. The outermost corners are
+         // moved onto the sides of the puzzle.
+         smallcells() {
+            const perpiece = 4;
+            const unevenness = 0.06;
+            const directions = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+            var rings = Math.round(this.side * perpiece + 0.5);
+            var size = this.side / (rings - 0.5);
+            // Positions count steps to the right, and steps down and to the right.
+            var place = (q, r) => [(q + r / 2) * size, r * size * Math.sqrt(3) / 2];
+            var isinside = (q, r) => Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) < rings;
+            var key = (q, r) => (q + 3 * rings) * 6 * rings + r + 3 * rings;
+            var sides = directions.map((_, k) => [Math.cos((k + 0.5) * Math.PI / 3), Math.sin((k + 0.5) * Math.PI / 3)]);
+
+            var positions = [];
+            var numbers = new Map();
+            for (var r = 1 - rings; r < rings; r++) {
+               for (var q = 1 - rings; q < rings; q++) {
+                  if (isinside(q, r)) {
+                     numbers.set(key(q, r), positions.length);
+                     positions.push([q, r]);
+                  }
+               }
+            }
+            var corners = new Map();
+            // The corner where a cell meets its neighbors in this direction and the one before.
+            var corner = (q, r, k) => {
+               var around = [[0, 0], directions[(k + 5) % 6], directions[k]].map(([dq, dr]) => [q + dq, r + dr]);
+               var [sumq, sumr] = [0, 1].map(i => around[0][i] + around[1][i] + around[2][i]);
+               var id = key(sumq, sumr);
+               if (!corners.has(id)) {
+                  var [x, y] = place(sumq / 3, sumr / 3).map(at => at + uniform(-unevenness, unevenness) * size);
+                  if (!around.every(cell => isinside(...cell))) {
+                     var [side, distance] = sides.map(side => [side, x * side[0] + y * side[1]]).reduce((a, b) => a[1] > b[1] ? a : b);
+                     x += (this.middle.y - distance) * side[0];
+                     y += (this.middle.y - distance) * side[1];
+                  }
+                  corners.set(id, { id: id, x: this.middle.x + x, y: this.middle.y + y, isend: false });
+               }
+               return corners.get(id);
+            };
+            var ends = this.corners().map((c, k) => ({ id: -1 - k, x: c.x, y: c.y, isend: true }));
+
+            return positions.map(([q, r]) => {
+               var [x, y] = place(q, r);
+               var cell = { x: this.middle.x + x, y: this.middle.y + y, corners: [], across: [] };
+               directions.forEach(([dq, dr], k) => {
+                  var other = numbers.get(key(q + dq, r + dr)) ?? -1;
+                  cell.corners.push(corner(q, r, k));
+                  cell.across.push(other);
+                  if (q == (rings - 1) * dq && r == (rings - 1) * dr) {
+                     cell.corners.push(ends[k]);
+                     cell.across.push(other);
+                  }
+               });
+               return cell;
             });
          }
       }
@@ -2335,7 +2474,7 @@
          puzzle = $("puzzle").value;
          tileshape = $("cellshape").value;
          straight = $("straight").checked && tileshape != "circle" && hascells(puzzle);
-         hexagonal = puzzle == "hex" && $("shape").value == "hexagon";
+         hexagonal = isfor($("shaperow"), puzzle) && $("shape").value == "hexagon";
          if (hexagonal) {
             ncols = nrows = 2 * parseInt($("side").value) - 1;
          } else {
@@ -2348,6 +2487,8 @@
          framecorner = parseFloat($("framecorner").value);
          if (hascells(puzzle)) {
             setpiecesize(parseFloat($("cellsize").value));
+         } else if (hexagonal) {
+            setpiecesize(parseFloat($("piecewidth").value));
          } else {
             setpiecesize(parseFloat($("piecewidth").value), parseFloat($("piecelength").value));
          }
@@ -2383,7 +2524,7 @@
       // Chooses how many rows and columns to have, and adjusts the size of the cells or pieces and the frame, so that the
       // outside of the puzzle has the given size.
       function fitpuzzle(width, height) {
-         if (omitframe && !hascells(puzzle)) {
+         if (omitframe && !hascells(puzzle) && !hexagonal) {
             fitpieces(width, height, smallestradius());
             return;
          }
@@ -2503,7 +2644,7 @@
          var mm = (size) => Number(size.toFixed(1)) + " mm";
          var units = hascells(board.puzzle) ? "cells" : "pieces";
          var even = mm(frame.x) == mm(frame.y);
-         var size = hascells(board.puzzle) ? mm(2 * rad)
+         var size = hascells(board.puzzle) || board.hexagonal ? mm(2 * rad)
             : Number((2 * rad * board.pieceshape.x).toFixed(1)) + " &times; " + mm(2 * rad * board.pieceshape.y);
          return "Fit: " + (board.hexagonal ? (board.ncols + 1) / 2 + " " + units + " per side" : board.ncols + " &times; " + board.nrows + " " + units) + " of " + size
             + (omitframe ? "" : ", frame " + mm(frame.x) + (even ? "" : " at the sides and " + mm(frame.y) + " at the top and bottom"));
@@ -2514,7 +2655,7 @@
             case "jigsaw":
                return new TabbedJigsaw(cols, rows, pieceshape, variability, tabsize);
             case "whimsical":
-               return new WhimsicalJigsaw(cols, rows, pieceshape, variability);
+               return hexagonal ? new WhimsicalHexagon(rows, variability) : new WhimsicalJigsaw(cols, rows, pieceshape, variability);
             case "square":
                return new SquareJigsaw(cols, rows, minp, maxp);
             default:
@@ -2801,6 +2942,11 @@
          return round ? crad : 2 * crad / Math.sqrt(3);
       }
 
+      // Across the points, which rounded corners make shorter. The height is between the flat sides.
+      function hexagonwidth(height, corner) {
+         return 2 * (height / Math.sqrt(3) - Math.min(corner, height / 2) * (2 / Math.sqrt(3) - 1));
+      }
+
       // The rows of a hexagon only line up with the grid if its middle row is an even one, so otherwise it
       // starts half a circle further along.
       function hexagonshift(nrows) {
@@ -3075,7 +3221,7 @@
                <option value="whimsical">Whimsical</option>
             </select>
          </div>
-         <div class="setting" id="shaperow">
+         <div class="setting" id="shaperow" data-puzzles="hex whimsical">
             <label for="shape">Puzzle shape:</label>
             <select id="shape" onchange="updateshape()">
                <option value="rectangle">Rectangle</option>
@@ -3092,7 +3238,7 @@
             </select>
          </div>
          <div class="setting" id="siderow" hidden>
-            <label for="side">Cells per side:</label>
+            <label for="side" id="sidelabel">Cells per side:</label>
             <span><input id="side" type="text" value="6" size="4" onchange="limitcount(this, 2, 50)" /> (2&ndash;50)</span>
          </div>
          <div class="setting" id="ncolsrow">
@@ -3126,8 +3272,8 @@
          <div class="setting" data-puzzles="whimsical" hidden>
             <label for="edgestyle">Edges:</label>
             <select id="edgestyle" onchange="update(); draw();">
-               <option value="wavy">Wavy</option>
-               <option value="pointed">Pointed</option>
+               <option value="wavy">Rounded</option>
+               <option value="pointed">Sharp</option>
             </select>
          </div>
          <div class="setting" data-puzzles="jigsaw" hidden>
@@ -3151,8 +3297,8 @@
          </div>
          <div class="setting" data-puzzles="jigsaw whimsical" hidden>
             <label for="piecewidth">Piece size:</label>
-            <span><input id="piecewidth" type="text" value="20" size="4" title="The average width of a piece, without its tabs. Can be up to 5 times the height." onchange="updatepiecesize(this, $('piecelength')); draw();" /> &times;
-               <input id="piecelength" type="text" value="20" size="4" aria-label="Piece height" title="The average height of a piece, without its tabs. Can be up to 5 times the width." onchange="updatepiecesize(this, $('piecewidth')); draw();" /> mm</span>
+            <span><input id="piecewidth" type="text" value="20" size="4" title="The average width of a piece, without its tabs. Can be up to 5 times the height." onchange="updatepiecesize(this, $('piecelength')); draw();" /> <span id="piecelengthsetting">&times;
+               <input id="piecelength" type="text" value="20" size="4" aria-label="Piece height" title="The average height of a piece, without its tabs. Can be up to 5 times the width." onchange="updatepiecesize(this, $('piecewidth')); draw();" /></span> mm</span>
          </div>
 	 <div class="setting">
             <label for="separation">Piece separation:</label>
@@ -3263,7 +3409,7 @@
 
       <p>Some settings don't apply to all puzzle types.</p>
       <ul>
-         <li><strong>Puzzle shape:</strong> Polyhex puzzles can be hexagons instead of rectangles.</li>
+         <li><strong>Puzzle shape:</strong> Polyhex and whimsical puzzles can be hexagons instead of rectangles.</li>
          <li><strong>Cell shape:</strong> Polyhex puzzles can be composed of circles instead of hexagons.  Polyominoes can be composed of circles and octagons as well as squares.</li>
          <li><strong>Minimum and maximum piece size:</strong> How many cells (individual hexagons, squares, etc.) a piece can have.
            No piece is ever smaller than the minimum. Polyomino pieces are sometimes larger than the maximum, especially
