@@ -549,7 +549,7 @@
          // Looks like the jigsaw on the page, or has white pieces on a white background. The edges are padded so that the
          // outermost lines aren't cut in half.
          exportsvg_illustration(border, crad, colored) {
-            var linewidth = crad / 20;
+            var linewidth = piecelinewidth(crad);
             var framewidth = omitframe ? 0 : 0.5;
             var padding = Math.max(this.cornerreach(linewidth), framewidth) / 2;
             var width = this.width(crad, border) + 2 * padding;
@@ -560,7 +560,7 @@
                data += "<rect x=\"" + -padding + "\" y=\"" + -padding + "\" width=\"" + width + "\" height=\"" + height + "\" fill=\"white\"></rect>";
             }
             this.multipaths(border, crad).forEach((path, i) => {
-               data += "<path fill=\"" + (colored ? this.colors[i] : "white") + "\" stroke=\"black\" stroke-width=\"" + linewidth + "\" d=\"" + path + "\"></path>";
+               data += "<path fill=\"" + (colored ? this.colors[i] : "white") + "\" stroke=\"black\" stroke-width=\"" + linewidth + "\" stroke-linejoin=\"round\" d=\"" + path + "\"></path>";
             });
             if (!omitframe) {
                data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"" + framewidth + "\" d=\"" + createframe(border, crad) + "\"></path>";
@@ -2300,7 +2300,6 @@
          });
       }
 
-      // save function pieced together from here: https://stackoverflow.com/questions/19327749/javascript-blob-filename-without-link
       function save(filename, data, type = "image/svg+xml") {
          var url = URL.createObjectURL(new Blob([data], { type: type }));
          Object.assign(document.createElement("a"), { href: url, download: filename }).click();
@@ -2946,6 +2945,11 @@
             + " actual size (1 mm : " + Number(scale.toPrecision(2)) + " px)";
       }
 
+      // Without a separation, the pieces still need lines to tell them apart.
+      function piecelinewidth(crad) {
+         return Math.max(separation || 0, crad / 40);
+      }
+
       function draw() {
          if (!jig || replacing) {
             return;
@@ -2966,8 +2970,7 @@
          //    circle.setAttribute("fill", "none");
          //    $("puzzlecontainer").appendChild(circle);
          // });
-         // Without a separation, the pieces still need lines to tell them apart.
-         var linewidth = Math.max(separation || 0, rad / 40);
+         var linewidth = piecelinewidth(rad);
          jig.multipaths(frame, rad).forEach((p, i) => {
             var newpath = document.createElementNS($("puzzlecontainer").namespaceURI, "path")
             newpath.setAttribute("d", p);
@@ -3012,6 +3015,9 @@
       #seed:read-only { background: #eee; color: #555; }
       section {padding-left: 3em;}
       h4 {padding-left: 0; margin: 15px 1em 10px -2em;}
+      #instructions { max-width: 45em; padding: 0 1em; }
+      #instructions h4 { margin-left: 0; }
+      #instructions li { margin-bottom: 0.4em; }
    </style>
 </head>
 
@@ -3110,7 +3116,7 @@
          </div>
 	 <div class="setting">
             <label for="separation">Piece separation:</label>
-            <span><input id="separation" type="text" value="0.3" title="The size of the cutout lines, and of the gaps between the pieces in the STL" size="4" onchange="update(); draw();" /> mm</span>
+            <span><input id="separation" type="text" value="0.3" title="The size of the gaps between pieces" size="4" onchange="update(); draw();" /> mm</span>
          </div>
          <div class="setting">
             <label title="Chooses the rows and columns for you, and adjusts the piece and frame sizes to match"><input id="fit" type="checkbox" onchange="update()" /> Fit puzzle to size</label>
@@ -3186,6 +3192,93 @@
 	</p>
       </section>
    </main>
+
+   <section id="instructions">
+      <h3>About the Procedural Puzzle Generator</h3>
+      <p>This page makes jigsaw-style puzzles of various sorts that can be laser cut, 3D printed, etc.
+        It runs entirely in the browser; nothing is sent to a server.
+        Your most recent settings are saved in the browser.  Click <a href="">here</a> if you want to clear them and restore the defaults.</p>
+      <p>There are four types of puzzle:</p>
+      <ul>
+         <li><strong>Jigsaw:</strong> Traditional pieces with tabs, in rows and columns.</li>
+         <li><strong>Polyhex:</strong> Branching pieces made of hexagons or circles joined side to side.</li>
+         <li><strong>Polyomino:</strong> Branching pieces made of squares, octagons, or circles joined diagonally.</li>
+         <li><strong>Whimsical:</strong> Irregular pieces without tabs, which hold together by growing into each other.</li>
+      </ul>
+
+      <h3>How do I use it?</h3>
+      <p>Choose a puzzle type, change any settings you like, and press <strong>Generate Puzzle</strong>. Some settings change the
+         puzzle right away. If it turns gray instead, it doesn't match the settings anymore, and you need to generate a new
+         one. Your settings are saved in your browser for next time.</p>
+      <p>Every puzzle has a number, its <strong>seed</strong>. The same seed and settings always make the same puzzle, so write
+         them down if you may want it again. Normally each puzzle gets a new seed. To enter one yourself, uncheck
+         <strong>At random</strong>.</p>
+
+      <h4>Puzzle settings</h4>
+      <ul>
+         <li><strong>Puzzle shape:</strong> Polyhex puzzles can be hexagons instead of rectangles.</li>
+         <li><strong>Minimum and maximum piece size:</strong> How many cells (hexagons, squares, and so on) a piece can have. No
+            piece is ever smaller than the minimum. Polyomino pieces are sometimes larger than the maximum, especially
+            when the two numbers are close together. Polyomino cells along the edge that don't fit into any piece become
+            part of the frame.</li>
+         <li><strong>Single piece:</strong> Makes one big, branching piece out of about half of the cells, and leaves the rest to
+            the frame. It's more of a decoration than a puzzle; some people use the pattern for lampshades.</li>
+         <li><strong>Variability:</strong> How uneven the pieces are. At 0%, a jigsaw is a regular grid, and whimsical pieces are
+            nearly square. Whimsical pieces with a low variability don't hold together well.</li>
+         <li><strong>Tab size:</strong> The width of a jigsaw tab, compared to the shorter side of a piece. Edges without enough
+            room for a tab don't get one.</li>
+         <li><strong>Straighten edges:</strong> Cuts off the points around the outside of the puzzle. Circles can't be
+            straightened.</li>
+         <li><strong>Limit colors:</strong> Uses only this many colors, so pieces of the same color may touch.</li>
+         <li><strong>With unique pieces:</strong> Tries random polyhex or polyomino puzzles for up to three seconds, until no two
+            pieces have the same shape. Small pieces come in only a few shapes, so a larger minimum piece size helps.</li>
+      </ul>
+
+      <h4>Sizing</h4>
+      <ul>
+         <li><strong>Cell size:</strong> The distance across a single cell.</li>
+         <li><strong>Piece size:</strong> The average width and height of a jigsaw or whimsical piece, not counting tabs.</li>
+         <li><strong>Piece separation:</strong> The size of the gaps between the pieces.</li>
+         <li><strong>Fit puzzle to size:</strong> Enter the size of the finished puzzle, and the page chooses the rows and columns.
+            It stays as close as it can to your cell, piece, and frame sizes, and shows what it changed below the puzzle. The
+            result is exact, except that hexagon-shaped puzzles, and polyhex and polyomino puzzles without a frame, can come out
+            smaller in one direction.</li>
+         <li><strong>Add frame:</strong> Puts a border around the puzzle.</li>
+      </ul>
+
+      <h3>Which file do I need?</h3>
+      <ul>
+         <li><strong>Color</strong> and <strong>Black &amp; White</strong> are pictures of the puzzle, for a box cover or the
+            solution.</li>
+         <li><strong>Shared paths</strong> is for laser cutting. Each edge is drawn only once, so it's only cut once.</li>
+         <li><strong>Single path</strong> is the same, but all in one path, which may work better on Trotec machines.</li>
+         <li><strong>Pieces</strong> has a complete outline for every piece. The outlines overlap, so don't laser cut the whole
+            file. Use it for a CNC machine, or to cut a replacement for a lost piece.</li>
+         <li><strong>Cutout</strong> is the gaps between the pieces as a solid shape, for use as a negative part in 3D printing.</li>
+         <li class="stl"><strong>STL</strong> is the puzzle for 3D printing. The frame is a tray that holds the pieces, or an open
+            ring if you set its base thickness to 0. The pieces and the frame are next to each other, so they take up more
+            room than the finished puzzle.</li>
+         <li class="stl"><strong>Negative pieces</strong> and <strong>Negative frame</strong> are for cutting the puzzle out of
+            another 3D model, such as a picture, in your slicer. Use a separate copy of the model for each one, in the same
+            position. Make the piece thickness at least as much as the model's.</li>
+      </ul>
+
+      <h3>Tips</h3>
+      <ul>
+         <li><strong>Trotec machines:</strong> The author of Fractalpuzzlejs reports that Trotec's software can crash or fail on
+            puzzles made of circles, because it converts them to other curves first. Turn off that optimization in the
+            software, or choose another cell shape.</li>
+         <li><strong>Working offline:</strong> Everything is in this one page, so you can save it and open it later without an
+            internet connection.</li>
+      </ul>
+
+      <h3>Credits</h3>
+      <p>This is <a href="https://github.com/mcdemarco/Hexpuzzlejs">open-source software</a>, based on
+         <a href="https://github.com/proceduraljigsaw/Hexpuzzlejs">Hexpuzzlejs</a> and
+         <a href="https://github.com/proceduraljigsaw/Fractalpuzzlejs">Fractalpuzzlejs</a> by proceduraljigsaw, with some parts
+         from <a href="https://github.com/Draradech/jigsaw">Draradech's jigsaw generator</a>. The whimsical puzzles were inspired
+         by <a href="https://github.com/proceduraljigsaw/OrganicPuzzleJs">OrganicPuzzleJs</a>.</p>
+   </section>
 </body>
 
 </html>
