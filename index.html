@@ -10,7 +10,7 @@
 
       var seed = 1;
       var puzzle, tileshape, straight, hexagonal, ncols, nrows, rad, omitframe, frame, framecorner, fitted, singlepiece, minp, maxp, variability, tabsize, pointed, maxcolors, separation, pieceheight, chamfer, bottomsonly, baseheight;
-      var jig, drawnsize;
+      var jig, drawnsize, replacing;
       // How wide the frame is at the sides, and at the top and bottom.
       const noborder = { x: 0, y: 0 };
       function random() { var x = Math.sin(seed) * 10000; seed += 1; return x - Math.floor(x); }
@@ -52,7 +52,7 @@
          $("shaperow").hidden = !ishex;
          $("siderow").hidden = !ishexagon;
          $("ncolsrow").hidden = $("nrowsrow").hidden = ishexagon;
-         document.querySelectorAll(".setting[data-puzzles]").forEach(row => row.hidden = !isfor(row, $("puzzle").value));
+         document.querySelectorAll("[data-puzzles]:not(option)").forEach(row => row.hidden = !isfor(row, $("puzzle").value));
          $("ncolslabel").innerHTML = (hascells($("puzzle").value) ? "Cells" : "Pieces") + " per row:";
          updatecellshapes();
          update();
@@ -2439,7 +2439,7 @@
             return;
          }
          if (jig.ncols != ncols || jig.nrows != nrows || jig.hexagonal != hexagonal || jig.fitted != fitted) {
-            makepuzzle();
+            replacepuzzle();
          } else {
             draw();
          }
@@ -2751,7 +2751,37 @@
          if ($("randomize").checked) {
             $("seed").value = randomseed();
          }
-         makepuzzle();
+         replacepuzzle();
+      }
+
+      // Lets the browser show that the old puzzle is outdated before it gets too busy to.
+      function replacepuzzle() {
+         if (!jig) {
+            makepuzzle();
+            return;
+         }
+         clearTimeout(replacing);
+         replacing = setTimeout(makepuzzle, 50);
+         showoutdated();
+      }
+
+      function showoutdated() {
+         $("display").classList.toggle("outdated", Boolean(replacing) || isoutdated());
+      }
+
+      // Whether generating with the current settings would make different pieces, other than by chance.
+      function isoutdated() {
+         if (jig.settings != piecesettings() || (!$("randomize").checked && parseInt($("seed").value) != jig.seed)) {
+            return true;
+         }
+         var flipping = $("mirrored").checked;
+         var alreadytried = jig.notunique && jig.flipping == flipping;
+         return $("unique").checked && hascells(puzzle) && !alreadytried && jig.nrepeated(flipping) > 0;
+      }
+
+      function piecesettings() {
+         return JSON.stringify([puzzle, ncols, nrows, hexagonal, hascells(puzzle) ? [singlepiece, minp, maxp] : variability,
+            puzzle == "jigsaw" && tabsize]);
       }
 
       function randomseed() {
@@ -2759,6 +2789,7 @@
       }
 
       function makepuzzle() {
+         replacing = null;
          savesettings(true);
          parse_input();
          jig = $("unique").checked && hascells(puzzle) ? finduniquepieces($("mirrored").checked) : createjigsaw(seed);
@@ -2775,6 +2806,7 @@
          created.seed = startseed;
          created.puzzle = puzzle;
          created.fitted = fitted;
+         created.settings = piecesettings();
          created.generate();
          created.colorseed = seed;
          return created;
@@ -2793,6 +2825,7 @@
             }
          }
          best.jigsaw.notunique = best.repeated > 0;
+         best.jigsaw.flipping = flipping;
          return best.jigsaw;
       }
 
@@ -2864,6 +2897,7 @@
          }
          $("piececount").innerHTML = jig.npieces() + (jig.npieces() == 1 ? " piece" : " pieces") + uniqueness();
          $("uniquenote").hidden = !jig.notunique;
+         showoutdated();
       }
    </script>
    <style>
@@ -2883,6 +2917,8 @@
       #framerow label { line-height: 1.9em; }
       #framesettings label { display: block; }
       #puzzlecontainer { display: block; margin-bottom: 1em; }
+      .outdated #puzzlecontainer { filter: grayscale(1); opacity: 0.6; }
+      .outdated #piececount { color: #888; }
       #seed:read-only { background: #eee; color: #555; }
       section {padding-left: 3em;}
       h4 {padding-left: 0; margin: 15px 1em 10px -2em;}
@@ -2890,7 +2926,7 @@
 </head>
 
 
-<body onload="if (loadsettings()) { generate(); }" onchange="savesettings();" onresize="fitdisplay();">
+<body onload="if (loadsettings()) { generate(); }" onchange="savesettings(); if (jig) { showoutdated(); }" onresize="fitdisplay();">
    <main>
      <section>
        	 <h4>Puzzle Settings</h4>
@@ -2975,11 +3011,11 @@
 
 	 <div class="setting" data-puzzles="hex square">
             <label for="cellsize">Cell size:</label>
-            <span><input id="cellsize" type="text" value="12.0" size="4" onchange="update()" /> mm</span>
+            <span><input id="cellsize" type="text" value="12.0" size="4" onchange="update(); draw();" /> mm</span>
          </div>
          <div class="setting" data-puzzles="jigsaw whimsical" hidden>
             <label for="piecesize">Piece size:</label>
-            <span><input id="piecesize" type="text" value="20.0" size="4" title="The average width and height of a piece, without its tabs" onchange="update()" /> mm</span>
+            <span><input id="piecesize" type="text" value="20.0" size="4" title="The average width and height of a piece, without its tabs" onchange="update(); draw();" /> mm</span>
          </div>
 	 <div class="setting">
             <label for="separation">Piece separation:</label>
@@ -2993,8 +3029,8 @@
          <div class="setting" id="framerow">
             <label><input id="showframe" type="checkbox" checked onchange="updateshowframe(); draw();" /> Add frame</label>
             <div id="framesettings">
-               <label>size: <input id="frame" type="text" value="6.0" size="4" aria-label="Frame size" onchange="update()" /> mm</label>
-               <label>corner radius: <input id="framecorner" type="text" value="4.0" size="4" aria-label="Frame corner radius" onchange="update()" /> mm</label>
+               <label>size: <input id="frame" type="text" value="6.0" size="4" aria-label="Frame size" onchange="update(); draw();" /> mm</label>
+               <label>corner radius: <input id="framecorner" type="text" value="4.0" size="4" aria-label="Frame corner radius" onchange="update(); draw();" /> mm</label>
             </div>
          </div>
 
@@ -3042,7 +3078,7 @@
 	  &nbsp;
           <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> At random</label>
 	  <span data-puzzles="hex square">
-            <label title="Tries random seeds until no two pieces have the same shape. Turns on Random seed."><input id="unique" type="checkbox" onchange="updateunique()" /> with unique pieces</label>
+            <label title="Tries random seeds until no two pieces have the same shape. Turns on At random."><input id="unique" type="checkbox" onchange="updateunique()" /> with unique pieces</label>
             <label id="mirroredlabel" title="Pieces can't be mirror images of each other either, so they're still unique when flipped over." hidden><input id="mirrored" type="checkbox" /> and no mirrored pieces</label>
          </span>
 	</p>
