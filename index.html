@@ -367,11 +367,29 @@
          settingids.filter(id => id in settings).forEach((id) => {
             $(id)[$(id).type == "checkbox" ? "checked" : "value"] = settings[id];
          });
+         showsettings();
+         return !settings.generating;
+      }
+
+      function showsettings() {
          updaterandomize();
          updateshape();
          updateshowframe();
          updatemaxcolors();
-         return !settings.generating;
+      }
+
+      function resetsettings() {
+         settingids.map($).forEach((input) => {
+            if (input.type == "checkbox") {
+               input.checked = input.defaultChecked;
+            } else if (input.options) {
+               input.selectedIndex = Math.max(0, Array.from(input.options).findIndex(o => o.defaultSelected));
+            } else {
+               input.value = input.defaultValue;
+            }
+         });
+         showsettings();
+         generate();
       }
 
       // Converts to OKLab, where the distance between two colors matches how different they look.
@@ -3042,6 +3060,15 @@
                <option value="hexagon">Hexagon</option>
             </select>
          </div>
+         <div class="setting" id="cellshaperow" data-puzzles="hex square">
+            <label for="cellshape">Cell shape:</label>
+            <select id="cellshape" onchange="update(); draw();">
+               <option value="hexagon" data-puzzles="hex">Hexagon</option>
+               <option value="square" data-puzzles="square">Square</option>
+               <option value="octagon" data-puzzles="square">Octagon</option>
+               <option value="circle" data-puzzles="hex square">Circle</option>
+            </select>
+         </div>
          <div class="setting" id="siderow" hidden>
             <label for="side">Cells per side:</label>
             <span><input id="side" type="text" value="6" size="4" onchange="limitcount(this, 2, 50)" /> (2&ndash;50)</span>
@@ -3085,15 +3112,6 @@
             <label for="_tabsize">Tab size:</label>
             <span><input id="_tabsize" type="text" value="25" size="4" title="The width of a tab, compared to the shorter side of a piece (15&ndash;30)" onchange="updateslider('tabsize')" /> %</span>
             <input id="tabsize" type="range" value="25" min="15" max="30" step="1" aria-label="Tab size" oninput="showslider('tabsize')" onchange="update()" />
-         </div>
-         <div class="setting" id="cellshaperow" data-puzzles="hex square">
-            <label for="cellshape">Cell shape:</label>
-            <select id="cellshape" onchange="update(); draw();">
-               <option value="hexagon" data-puzzles="hex">Hexagon</option>
-               <option value="square" data-puzzles="square">Square</option>
-               <option value="octagon" data-puzzles="square">Octagon</option>
-               <option value="circle" data-puzzles="hex square">Circle</option>
-            </select>
          </div>
          <div class="setting" id="straightrow">
             <label title="Make straight-edged border pieces."><input id="straight" type="checkbox" onchange="update(); draw();" /> Straighten edges</label>
@@ -3196,33 +3214,39 @@
    <section id="instructions">
       <h3>About the Procedural Puzzle Generator</h3>
       <p>This page makes jigsaw-style puzzles of various sorts that can be laser cut, 3D printed, etc.
-        It runs entirely in the browser; nothing is sent to a server.
-        Your most recent settings are saved in the browser.  Click <a href="">here</a> if you want to clear them and restore the defaults.</p>
-      <p>There are four types of puzzle:</p>
+        It is based on open-source code by proceduralpuzzles, with some additions.
+        You may be interested in this similar <a href="https://weevilgenius.github.io/puzzle-generator/">Puzzle Generator</a>.</p>
+
+       <p>There are four types of puzzle:</p>
       <ul>
          <li><strong>Jigsaw:</strong> Traditional pieces with tabs, in rows and columns.</li>
-         <li><strong>Polyhex:</strong> Branching pieces made of hexagons or circles joined side to side.</li>
-         <li><strong>Polyomino:</strong> Branching pieces made of squares, octagons, or circles joined diagonally.</li>
+         <li><strong>Polyhex:</strong> Branching pieces made of multiple hexagon "cells".</li>
+         <li><strong>Polyomino:</strong> Branching pieces made of multiple square cells, tilted at 45&deg;.</li>
          <li><strong>Whimsical:</strong> Irregular pieces without tabs, which hold together by growing into each other.</li>
       </ul>
+       
+      <p>The code runs entirely in the browser; nothing is sent to a server.
+        Your most recent settings are saved in your browser for a while, but don't rely on them to remain indefinitely.
+        Click <a href="#" onclick="resetsettings()">here</a> if you want to clear all settings and restore the defaults.</p>
 
       <h3>How do I use it?</h3>
       <p>Choose a puzzle type, change any settings you like, and press <strong>Generate Puzzle</strong>. Some settings change the
          puzzle right away. If it turns gray instead, it doesn't match the settings anymore, and you need to generate a new
-         one. Your settings are saved in your browser for next time.</p>
-      <p>Every puzzle has a number, its <strong>seed</strong>. The same seed and settings always make the same puzzle, so write
-         them down if you may want it again. Normally each puzzle gets a new seed. To enter one yourself, uncheck
-         <strong>At random</strong>.</p>
+         one. Your settings are saved in your browser for next time.  Some settings don't apply to all puzzle types.</p>
+      <p>Every puzzle has a <strong>seed</strong>. The same seed and settings always make the same puzzle, so you can write
+        one down if you may want it again.  The seed appears in the names of any files you download.
+        To enter a particular seed instead of generating a random puzzle, uncheck <strong>At random</strong>.</p>
 
       <h4>Puzzle settings</h4>
       <ul>
          <li><strong>Puzzle shape:</strong> Polyhex puzzles can be hexagons instead of rectangles.</li>
-         <li><strong>Minimum and maximum piece size:</strong> How many cells (hexagons, squares, and so on) a piece can have. No
-            piece is ever smaller than the minimum. Polyomino pieces are sometimes larger than the maximum, especially
-            when the two numbers are close together. Polyomino cells along the edge that don't fit into any piece become
-            part of the frame.</li>
+         <li><strong>Cell shape:</strong> Polyhex puzzles can be composed of circles instead of hexagons.  Polyominoes can be composed of circles and octagons as well as squares.</li>
+         <li><strong>Minimum and maximum piece size:</strong> How many cells (individual hexagons, squares, etc.) a piece can have.
+           No piece is ever smaller than the minimum. Polyomino pieces are sometimes larger than the maximum, especially
+            when the minimum and maximum are close together. Extra cells along the edge that don't fit into any piece become
+            part of the frame (if present).</li>
          <li><strong>Single piece:</strong> Makes one big, branching piece out of about half of the cells, and leaves the rest to
-            the frame. It's more of a decoration than a puzzle; some people use the pattern for lampshades.</li>
+            the frame. This is a decorative setting inspired by Fractalpuzzlejs.</li>
          <li><strong>Variability:</strong> How uneven the pieces are. At 0%, a jigsaw is a regular grid, and whimsical pieces are
             nearly square. Whimsical pieces with a low variability don't hold together well.</li>
          <li><strong>Tab size:</strong> The width of a jigsaw tab, compared to the shorter side of a piece. Edges without enough
