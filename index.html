@@ -546,8 +546,9 @@
             return data + "</svg>";
          }
 
-         // Looks like the jigsaw on the page. The edges are padded so that the outermost lines aren't cut in half.
-         exportsvg_color(border, crad) {
+         // Looks like the jigsaw on the page, or has white pieces on a white background. The edges are padded so that the
+         // outermost lines aren't cut in half.
+         exportsvg_illustration(border, crad, colored) {
             var linewidth = crad / 20;
             var framewidth = omitframe ? 0 : 0.5;
             var padding = Math.max(this.cornerreach(linewidth), framewidth) / 2;
@@ -555,8 +556,11 @@
             var height = this.height(crad, border) + 2 * padding;
 
             var data = "<?xml version=\"1.0\" encoding=\"utf-8\" ?><svg height=\"" + height + "mm\" version=\"1.1\" viewBox=\"" + -padding + " " + -padding + " " + width + " " + height + "\" width=\"" + width + "mm\" xmlns=\"http://www.w3.org/2000/svg\">";
+            if (!colored) {
+               data += "<rect x=\"" + -padding + "\" y=\"" + -padding + "\" width=\"" + width + "\" height=\"" + height + "\" fill=\"white\"></rect>";
+            }
             this.multipaths(border, crad).forEach((path, i) => {
-               data += "<path fill=\"" + this.colors[i] + "\" stroke=\"black\" stroke-width=\"" + linewidth + "\" d=\"" + path + "\"></path>";
+               data += "<path fill=\"" + (colored ? this.colors[i] : "white") + "\" stroke=\"black\" stroke-width=\"" + linewidth + "\" d=\"" + path + "\"></path>";
             });
             if (!omitframe) {
                data += "<path fill=\"none\" stroke=\"black\" stroke-width=\"" + framewidth + "\" d=\"" + createframe(border, crad) + "\"></path>";
@@ -2452,9 +2456,9 @@
          setpiecesize(best.across, best.down);
       }
 
-      // The smallest cells or pieces that still have room for the separation and the chamfer, unless they're set to be smaller.
+      // The smallest cells or pieces that still have room for the separation, unless they're set to be smaller.
       function smallestradius() {
-         var needed = separation + (bottomsonly ? 1 : 2) * chamfer + 0.1;
+         var needed = separation + 0.1;
          return needed > 0 ? Math.min(rad, needed / newjigsaw(2, 2).narrowestpart(1)) : 0;
       }
 
@@ -2543,18 +2547,18 @@
          return jig.name + "-" + jig.seed + ending;
       }
 
-      function savesvg(mode) {
-         switch (mode) {
-            case 0:
+      function savesvg(type) {
+         switch (type) {
+            case "pieces":
                save(filename("-pieces.svg"), jig.exportsvg(frame, rad));
                break;
-            case 1:
+            case "vectors":
                save(filename("-vectors.svg"), jig.exportsvg_nooverlap(frame, rad));
                break;
-            case 2:
+            case "path":
                save(filename("-path.svg"), jig.exportsvg_nooverlap_singlepath(frame, rad));
                break;
-            case 3:
+            case "cutout":
                var maxseparation = narrowestpart();
                if (!(separation > 0 && separation < maxseparation)) {
                   alert("The piece separation must be more than 0 and less than " + maxseparation + " mm for this " + sizename() + ".");
@@ -2562,11 +2566,13 @@
                }
                save(filename("-cutout.svg"), jig.exportsvg_cutout(frame, rad, separation));
                break;
-            case 4:
-               save(filename("-color.svg"), jig.exportsvg_color(frame, rad));
+            case "color":
+               save(filename("-color.svg"), jig.exportsvg_illustration(frame, rad, true));
+               break;
+            case "bw":
+               save(filename("-bw.svg"), jig.exportsvg_illustration(frame, rad, false));
                break;
          }
-
       }
 
       function sizename() {
@@ -3153,16 +3159,15 @@
 	</div>
 	
 	<h4>SVGs</h4>
-	<div class="downloads">Solutions:
-          <button onclick="savesvg(4)" title="Colored pieces, can be used as a solution file">Color</button>
-          <button onclick="savesvg(1)" title="Shared edges are drawn only once, can be used as a solution file">Black &amp; White</button>
+	<div class="downloads">Solutions/illustrations:
+          <button onclick="savesvg('color')" title="Pieces colored as on this page">Color</button>
+          <button onclick="savesvg('bw')" title="White pieces outlined in black">Black &amp; White</button>
         </div>
-        <div class="downloads">Other images:
-          <button onclick="savesvg(4)" title="Colored pieces, can be used as a solution file">Colored</button>
-          <button onclick="savesvg(1)" title="Shared edges are drawn only once, can be used as a solution file">Shared path</button>
-          <button onclick="savesvg(0)" title="Each piece has its own complete outline, so shared edges overlap">Pieces</button>
-          <button onclick="savesvg(2)" title="Shared edges are drawn only once, all in one path">Cutting path</button>
-          <button onclick="savesvg(3)" title="A solid representation with pieces as holes, useful for 3D modeling">Cutout</button>
+        <div class="downloads">Cutting files:
+          <button onclick="savesvg('pieces')" title="Pieces have their own complete outlines, with overlapping edges, useful for CNC machines">Pieces</button>
+          <button onclick="savesvg('vectors')" title="Shared edges are drawn only once, useful for laser cutting">Shared paths</button>
+          <button onclick="savesvg('path')" title="Shared edges are drawn only once, all in one path, useful for Trotec machines">Single path</button>
+          <button onclick="savesvg('cutout')" title="A solid representation with pieces as holes, useful as a negative part for 3D printing">Cutout</button>
         </div>
      </section>
 
