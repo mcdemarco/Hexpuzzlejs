@@ -37,7 +37,7 @@
       }
 
       function updateshowframe() {
-         $("framesettings").hidden = $("baserow").hidden = $("negativeframe").hidden = !$("showframe").checked;
+         $("framesettings").hidden = $("baserow").hidden = !$("showframe").checked;
          update();
       }
       function updatemaxcolors() {
@@ -389,7 +389,11 @@
             }
          });
          showsettings();
-         generate();
+         if (jig) {
+            $("seed").value = jig.seed;
+         }
+         recolor();
+         savesettings();
       }
 
       // Converts to OKLab, where the distance between two colors matches how different they look.
@@ -1104,7 +1108,7 @@
          // The outline of the whole puzzle, including the gaps between neighboring circles along its edge. A single piece leaves
          // the other tiles to the frame.
          rims(rad, origin) {
-            if (singlepiece) {
+            if (this.singlepiece) {
                return this.pieces.map(p => this.piecearcs(p, rad, origin));
             }
             var arcs = new Map();
@@ -2377,16 +2381,26 @@
       }
 
       // Chooses how many rows and columns to have, and adjusts the size of the cells or pieces and the frame, so that the
-      // outside of the puzzle has the given size. Cells can't be stretched, so without a frame only one direction can be exact.
-      function fitpuzzle(width, height, smallest = smallestradius()) {
-         if (hexagonal) {
-            fithexagon(width, height, smallest);
-            return;
-         }
+      // outside of the puzzle has the given size.
+      function fitpuzzle(width, height) {
          if (omitframe && !hascells(puzzle)) {
-            fitpieces(width, height, smallest);
+            fitpieces(width, height, smallestradius());
             return;
          }
+         var fit = hexagonal ? fithexagon : fitgrid;
+         // The number of cells doesn't depend on their shape, so that changing it doesn't change the pieces. It's chosen for the
+         // shape that needs the most room for the separation.
+         var cellshape = tileshape;
+         tileshape = puzzle == "square" ? "octagon" : "hexagon";
+         var { cols, rows } = fit(width, height, smallestradius());
+         tileshape = cellshape;
+         var best = fit(width, height, smallestradius(), cols, rows);
+         [ncols, nrows, rad, frame] = [cols, rows, best.radius, best.border];
+      }
+
+      // Cells can't be stretched, so without a frame only one direction can be exact. Tries every number of rows and columns unless
+      // they're given.
+      function fitgrid(width, height, smallest, ncols, nrows) {
          const [fewest, most] = [2, 100];
          const [sizeweight, evenweight, frameweight] = [10, 20, 1];
          // The size in cell radiuses only depends on the number of columns or rows, and grows by the same amount for each.
@@ -2395,8 +2409,8 @@
          var framesize = frame.x;
          var narrowest = Math.min(framesize / 2, width / 8, height / 8);
          var best = { cost: Infinity };
-         for (var cols = fewest; cols <= most; cols++) {
-            for (var rows = fewest; rows <= most; rows++) {
+         for (var cols = ncols || fewest; cols <= (ncols || most); cols++) {
+            for (var rows = nrows || fewest; rows <= (nrows || most); rows++) {
                var [across, down] = [measure(cols, 0), measure(rows, 1)];
                var largest = Math.min((width - 2 * narrowest) / across, (height - 2 * narrowest) / down);
                // What to avoid: a different cell size, an uneven frame, and a different frame size. Each changes evenly with the
@@ -2414,17 +2428,12 @@
                   var cost = omitframe ? sizeweight * (radius / rad - 1) ** 2 + evenweight * ((border.x + border.y) / rad) ** 2
                      : sum((weight, slope, start) => weight * (slope * radius + start) ** 2);
                   if (cost < best.cost) {
-                     best = { cost: cost, cols: cols, rows: rows, radius: radius, border: border };
+                     best = { cost: cost, cols: cols, rows: rows, radius: radius, border: omitframe ? noborder : border };
                   }
                }
             }
          }
-         if (!best.radius) {
-            fitpuzzle(width, height, 0);
-            return;
-         }
-         [ncols, nrows, rad] = [best.cols, best.rows, best.radius];
-         frame = omitframe ? noborder : best.border;
+         return best.radius ? best : fitgrid(width, height, 0, ncols, nrows);
       }
 
       // Fits exactly by making the pieces a little longer or wider. Avoids changing their size, and changing one side more than
@@ -2457,17 +2466,17 @@
       }
 
       // A hexagon's shape is fixed, so it's as large as it can be within the given size.
-      function fithexagon(width, height, smallest) {
-         const most = 50;
+      function fithexagon(width, height, smallest, ncols) {
+         const [fewest, most] = [3, 99];
          var framesize = Math.min(frame.x, width / 8, height / 8);
-         frame = { x: framesize, y: framesize };
+         var border = { x: framesize, y: framesize };
          var best = { off: Infinity };
-         for (var side = 2; side <= most; side++) {
-            var board = newjigsaw(2 * side - 1, 2 * side - 1);
+         for (var count = ncols || fewest; count <= (ncols || most); count += 2) {
+            var board = newjigsaw(count, count);
             var [fits, toolarge] = [0, width];
             for (var i = 0; i < 50; i++) {
                var radius = (fits + toolarge) / 2;
-               if (board.width(radius, frame) <= width && board.height(radius, frame) <= height) {
+               if (board.width(radius, border) <= width && board.height(radius, border) <= height) {
                   fits = radius;
                } else {
                   toolarge = radius;
@@ -2477,18 +2486,26 @@
             if (off >= best.off || (best.radius && fits < smallest)) {
                break;
             }
-            best = { off: off, count: 2 * side - 1, radius: fits };
+            best = { off: off, cols: count, rows: count, radius: fits, border: border };
          }
-         ncols = nrows = best.count;
-         rad = best.radius;
+         return best;
       }
 
-      function fitdescription() {
+      function showsize(board) {
+         var decimals = board.fitted ? 1 : 0;
+         $("width").innerHTML = Number(board.width(rad, frame).toFixed(decimals));
+         $("height").innerHTML = Number(board.height(rad, frame).toFixed(decimals));
+         $("fitnote").hidden = !board.fitted;
+         $("fitnote").innerHTML = board.fitted ? fitdescription(board) : "";
+      }
+
+      function fitdescription(board) {
          var mm = (size) => Number(size.toFixed(1)) + " mm";
-         var units = hascells(puzzle) ? "cells" : "pieces";
+         var units = hascells(board.puzzle) ? "cells" : "pieces";
          var even = mm(frame.x) == mm(frame.y);
-         var size = hascells(puzzle) ? mm(2 * rad) : Number((2 * rad * pieceshape.x).toFixed(1)) + " &times; " + mm(2 * rad * pieceshape.y);
-         return "Fit: " + (hexagonal ? (ncols + 1) / 2 + " " + units + " per side" : ncols + " &times; " + nrows + " " + units) + " of " + size
+         var size = hascells(board.puzzle) ? mm(2 * rad)
+            : Number((2 * rad * board.pieceshape.x).toFixed(1)) + " &times; " + mm(2 * rad * board.pieceshape.y);
+         return "Fit: " + (board.hexagonal ? (board.ncols + 1) / 2 + " " + units + " per side" : board.ncols + " &times; " + board.nrows + " " + units) + " of " + size
             + (omitframe ? "" : ", frame " + mm(frame.x) + (even ? "" : " at the sides and " + mm(frame.y) + " at the top and bottom"));
       }
 
@@ -2510,29 +2527,31 @@
          ["variability", "tabsize"].forEach(showslider);
          $("straightrow").hidden = tileshape == "circle" || !hascells(puzzle);
          $("minpsize").disabled = $("maxpsize").disabled = singlepiece;
-         var board = newjigsaw();
-         var decimals = fitted ? 1 : 0;
-         $("width").innerHTML = Number(board.width(rad, frame).toFixed(decimals));
-         $("height").innerHTML = Number(board.height(rad, frame).toFixed(decimals));
          $("fitsettings").hidden = !$("fit").checked;
-         $("fitnote").hidden = !fitted;
-         $("fitnote").innerHTML = fitted ? fitdescription() : "";
          ["ncols", "nrows", "side"].forEach((id) => { $(id).disabled = fitted; });
          updatelayout();
+         $("negativeframe").hidden = omitframe;
+         if (!jig) {
+            showsize(Object.assign(newjigsaw(), { puzzle: puzzle, fitted: fitted }));
+         }
       }
 
-      // Fitting ties the number of pieces to their size and the frame's, so the puzzle has to change along with any of them.
-      // Tabs have to stay round, so longer pieces need a new puzzle too.
+      // Fitting ties the number of pieces to their size and the frame's, so any of them can call for a new puzzle, and tabs have to
+      // stay round, so longer pieces do too. Until it's generated, the new sizes don't suit the old puzzle, which keeps its own.
       function updatelayout() {
-         if (!jig || jig.puzzle != puzzle) {
+         if (!jig) {
             return;
          }
-         var reshaped = !hascells(puzzle) && (jig.pieceshape.x != pieceshape.x || jig.pieceshape.y != pieceshape.y);
+         var reshaped = jig.puzzle != puzzle || !hascells(puzzle) && (jig.pieceshape.x != pieceshape.x || jig.pieceshape.y != pieceshape.y);
          var refitted = fitted || jig.fitted;
-         if (reshaped || refitted && (jig.ncols != ncols || jig.nrows != nrows || jig.hexagonal != hexagonal || jig.fitted != fitted)) {
-            replacepuzzle();
-         } else if (refitted) {
-            draw();
+         if (reshaped || refitted && (jig.ncols != ncols || jig.nrows != nrows || jig.hexagonal != hexagonal)) {
+            [rad, frame, omitframe, tileshape, straight, pointed] = jig.layout;
+         } else {
+            jig.layout = [rad, frame, omitframe, tileshape, straight, pointed];
+            jig.fitted = fitted;
+            if (refitted) {
+               draw();
+            }
          }
       }
 
@@ -2570,7 +2589,7 @@
       }
 
       function sizename() {
-         return hascells(puzzle) ? "cell size" : "piece size";
+         return hascells(jig.puzzle) ? "cell size" : "piece size";
       }
 
       // A larger separation would close the narrowest part of a piece.
@@ -2913,6 +2932,8 @@
          created.seed = startseed;
          created.puzzle = puzzle;
          created.fitted = fitted;
+         created.singlepiece = singlepiece;
+         created.layout = [rad, frame, omitframe, tileshape, straight, pointed];
          created.settings = piecesettings();
          created.generate();
          created.colorseed = seed;
@@ -3006,6 +3027,7 @@
             framedraw.setAttribute("stroke-width", 0.5);
             $("puzzlecontainer").appendChild(framedraw);
          }
+         showsize(jig);
          $("piececount").innerHTML = jig.npieces() + (jig.npieces() == 1 ? " piece" : " pieces") + uniqueness();
          $("uniquenote").hidden = !jig.notunique;
          showoutdated();
@@ -3029,7 +3051,7 @@
       #framesettings label { display: block; }
       #puzzlecontainer { display: block; margin-bottom: 1em; }
       .outdated #puzzlecontainer { filter: grayscale(1); opacity: 0.6; }
-      .outdated #piececount { color: #888; }
+      .outdated #puzzlecontainer ~ p { color: #888; }
       #seed:read-only { background: #eee; color: #555; }
       section {padding-left: 3em;}
       h4 {padding-left: 0; margin: 15px 1em 10px -2em;}
@@ -3046,7 +3068,7 @@
        	 <h4>Puzzle Settings</h4>
          <div class="setting">
             <label for="puzzle">Puzzle type:</label>
-            <select id="puzzle" onchange="updateshape(); generate();">
+            <select id="puzzle" onchange="updateshape(); draw();">
                <option value="jigsaw">Jigsaw</option>
                <option value="hex" selected>Polyhex</option>
                <option value="square">Polyomino</option>
