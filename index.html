@@ -3322,6 +3322,10 @@
             <label for="pieceheight">Piece thickness:</label>
             <span><input id="pieceheight" type="text" value="3.0" size="4" onchange="update()" /> mm</span>
          </div>
+         <div class="setting stl" id="baserow">
+            <label for="baseheight">Frame base thickness:</label>
+            <span><input id="baseheight" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
+         </div>
          <div class="setting stl" data-puzzles="hex square">
            <label for="cellchamfer">Chamfer:</label>
            <span><input id="cellchamfer" type="text" value="0.5" size="4" title="Smooths the corners and edges of the pieces and the frame. Use 0 for none." onchange="update()" /> mm</span>
@@ -3333,10 +3337,6 @@
          <div class="setting stl">
 	   <span>&nbsp;</span>
 	   <label title="Chamfers only the bottom edges, and leaves the top edges square"><input id="bottomsonly" type="checkbox" onchange="update()" /> Bottoms only</label>
-         </div>
-         <div class="setting stl" id="baserow">
-            <label for="baseheight">Frame base thickness:</label>
-            <span><input id="baseheight" type="text" value="1.0" size="4" onchange="update()" /> mm</span>
          </div>
 	 <div class="downloads stl">Download:
           <div>
@@ -3395,14 +3395,17 @@
        
       <p>The code runs entirely in the browser; nothing is sent to a server.
         Your most recent settings are saved in your browser for a while, but don't rely on them to remain indefinitely.
-        Click <a href="#" onclick="resetsettings()">here</a> if you want to clear all settings and restore the defaults.</p>
+        Click <a href="#" onclick="resetsettings()">here</a> if you want to clear all settings and restore the defaults.
+        You can work offline by saving this page.
+      </p>
 
       <h3>How to make puzzles</h3>
       <p>Choose a puzzle type, change any settings you like, and press <strong>Generate Puzzle</strong>. Some settings change the
          puzzle right away. If it turns gray instead, it doesn't match the settings anymore, and you need to generate a new
          one.</p>
-      <p>Every puzzle has a <strong>seed</strong>. The same seed and settings always make the same puzzle, so you can write
-        one down if you may want it again.  The seed appears in the names of any files you download.
+      <p>Every puzzle has a <strong>seed</strong>.
+        The same seed and settings always make the same puzzle, so you can copy it down in case you need it again.
+        The seed also appears in the names of any files you download.
         To enter a particular seed instead of generating a random puzzle, uncheck <strong>At random</strong>.</p>
 
       <h4>Main puzzle settings</h4>
@@ -3410,10 +3413,11 @@
       <p>Some settings don't apply to all puzzle types.</p>
       <ul>
          <li><strong>Puzzle shape:</strong> Polyhex and whimsical puzzles can be hexagons instead of rectangles.</li>
-         <li><strong>Cell shape:</strong> Polyhex puzzles can be composed of circles instead of hexagons.  Polyominoes can be composed of circles and octagons as well as squares.</li>
+         <li><strong>Cell shape:</strong> Polyhex puzzle pieces can be composed of circles instead of hexagons.
+           Polyominoes can be composed of circles, octagons, or squares.</li>
          <li><strong>Minimum and maximum piece size:</strong> How many cells (individual hexagons, squares, etc.) a piece can have.
            No piece is ever smaller than the minimum. Polyomino pieces are sometimes larger than the maximum, especially
-            when the minimum and maximum are close together. Extra cells along the edge that don't fit into any piece become
+            when the minimum and maximum are close together.  Cells along the edge that don't fit into any piece become
             part of the frame (if present).</li>
          <li><strong>Single piece:</strong> Makes one big, branching piece out of about half of the cells, and leaves the rest to
             the frame. This is a decorative setting inspired by Fractalpuzzlejs.</li>
@@ -3428,47 +3432,70 @@
       </ul>
 
       <h4>Sizing</h4>
+      
+      <p>The overall proportions of a puzzle are determined by the number of rows and pieces (for jigsaw and whimsical puzzles) or cells (for polyhex and polyomino puzzles) per row.  For a hexagonal puzzle, it is instead determined by the number of pieces (whimsical) or cells (polyhex) per size of the hexagon.  The exact measurements in millimeters are then calculated using the following values:</p>
+      
       <ul>
-         <li><strong>Cell size:</strong> The distance across a single cell.</li>
+         <li><strong>Cell size:</strong> The distance across a single cell of a polyhex or polyomino puzzle piece.</li>
          <li><strong>Piece size:</strong> The average width and height of a jigsaw or whimsical piece, not counting tabs.</li>
-         <li><strong>Piece separation:</strong> The size of the gaps between the pieces.</li>
-         <li><strong>Fit puzzle to size:</strong> Enter the size of the finished puzzle, and the page chooses the rows and columns.
-            It stays as close as it can to your cell, piece, and frame sizes, and shows what it changed below the puzzle. The
-            result is exact, except that hexagon-shaped puzzles, and polyhex and polyomino puzzles without a frame, can come out
-            smaller in one direction.</li>
-         <li><strong>Add frame:</strong> Puts a border around the puzzle.</li>
+         <li><strong>Piece separation:</strong> The size of the gap in between adjacent pieces.</li>
       </ul>
 
-      <h3>Which file do I need?</h3>
+      <p><strong>Add frame</strong> puts a border around the puzzle, of configurable width.  You can also smooth the frame's four or six corners by setting the corner radius here.</p>
+
+      <p><strong>Fit puzzle to size</strong> allows you to enter exact dimensions for the finished puzzle.
+        The page will choose values for rows, cells per row, etc., staying as close as it can to your current cell, piece, and frame sizes.
+        It reports what it changed below the puzzle.
+        The results may not be exact for hexagon-shaped puzzles.
+        Polyhex and polyomino puzzles without a frame can also come out smaller in one direction.</p>        
+        
+      <h3>SVG output files</h3>
+
+      <p>The download buttons download the following SVGs:</p>
       <ul>
-         <li><strong>Color</strong> and <strong>Black &amp; White</strong> are pictures of the puzzle, for a box cover or the
-            solution.</li>
-         <li><strong>Shared paths</strong> is for laser cutting. Each edge is drawn only once, so it's only cut once.</li>
-         <li><strong>Single path</strong> is the same, but all in one path, which may work better on Trotec machines.</li>
-         <li><strong>Pieces</strong> has a complete outline for every piece. The outlines overlap, so don't laser cut the whole
-            file. Use it for a CNC machine, or to cut a replacement for a lost piece.</li>
-         <li><strong>Cutout</strong> is the gaps between the pieces as a solid shape, for use as a negative part in 3D printing.</li>
-         <li class="stl"><strong>STL</strong> is the puzzle for 3D printing. The frame is a tray that holds the pieces, or an open
+        <li><strong>Color</strong> is a picture of the puzzle as seen on the page, intended for a box cover or a solution key.</li>
+        <li><strong>Black &amp; White</strong> is the same picture with white pieces, intended for a solution key.</li>
+        <li><strong>Shared paths</strong> is intended for laser cutting. Each edge is drawn only once, so it's only cut once.</li>
+        <li><strong>Single path</strong> is the same, but with a single path that may work better on Trotec machines.</li>
+        <li><strong>Pieces</strong> has a complete, overlapping outline for every piece, intended for use with a CNC machine, or for cutting out an individual piece.</li>
+        <li><strong>Cutout</strong> is an SVG of the gaps between the pieces as a solid shape, for use as a negative part in 3D printing.</li>
+      </ul>
+
+      <p>The author of Fractalpuzzlejs reports that Trotec's software can crash or fail on
+            puzzles made of circles, because it converts them to bezier curves first. Turn off that optimization in the
+            software, or choose another cell shape.</p>
+
+      <div class="stl">
+      
+        <h3>STL options and files</h3>
+
+        <p>You can download STLs for 3D printing of any of these puzzles. A piece separation of 0.2mm to 0.3mm is generally recommended.
+          The STL-specific settings are:
+        
+        <ul>
+          <li></li>
+          <li></li>
+        </ul>
+
+        <p>The main download is <strong>STL</strong>, which includes the puzzle, and, if frame is on, a separate frame for the puzzle.
+          You may need to split the STL to objects in your slicer to fit them on the bed.
+          Also available for download is <strong>Negative pieces</strong>,
+          for cutting the puzzle out of another 3D model, typically a picture, in your slicer.
+          In this case the pieces should be least as thick as your model.
+          If Add frame is selected, a separate <strong>Negative frame</strong> may be downloaded, in case you are cutting the frame out of the same model.
+        </p>
+
+          
+    <!--      tray that holds the pieces, or an open
             ring if you set its base thickness to 0. The pieces and the frame are next to each other, so they take up more
-            room than the finished puzzle.</li>
-         <li class="stl"><strong>Negative pieces</strong> and <strong>Negative frame</strong> are for cutting the puzzle out of
-            another 3D model, such as a picture, in your slicer. Use a separate copy of the model for each one, in the same
-            position. Make the piece thickness at least as much as the model's.</li>
-      </ul>
-
-      <h3>Tips</h3>
-      <ul>
-         <li><strong>Trotec machines:</strong> The author of Fractalpuzzlejs reports that Trotec's software can crash or fail on
-            puzzles made of circles, because it converts them to other curves first. Turn off that optimization in the
-            software, or choose another cell shape.</li>
-         <li><strong>Working offline:</strong> Everything is in this one page, so you can save it and open it later without an
-            internet connection.</li>
-      </ul>
-
+            room than the finished puzzle.
+        -->
+      </div>
+      
       <h3>Credits</h3>
-      <p>This is <a href="https://github.com/mcdemarco/Hexpuzzlejs">open-source software</a>, based on
+      <p>This <a href="https://github.com/mcdemarco/Hexpuzzlejs">procedural puzzle project</a> is based on
          <a href="https://github.com/proceduraljigsaw/Hexpuzzlejs">Hexpuzzlejs</a> and
-         <a href="https://github.com/proceduraljigsaw/Fractalpuzzlejs">Fractalpuzzlejs</a> by proceduraljigsaw, with some parts
+         <a href="https://github.com/proceduraljigsaw/Fractalpuzzlejs">Fractalpuzzlejs</a> by proceduraljigsaw, who used code 
          from <a href="https://github.com/Draradech/jigsaw">Draradech's jigsaw generator</a>. The whimsical puzzles were inspired
          by <a href="https://github.com/proceduraljigsaw/OrganicPuzzleJs">OrganicPuzzleJs</a>.</p>
    </section>
