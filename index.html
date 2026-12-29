@@ -20,7 +20,22 @@
       function $(id) { return document.getElementById(id); }
 
       function updateseed() { var val = parseInt($("seed").value); $("seed").value = isNaN(val) ? 0 : val; }
-      function updaterandomize() { $("seed").readOnly = $("randomize").checked; }
+      // Finding unique pieces takes trying other seeds, so it can't be done for a chosen one.
+      function updaterandomize() {
+         $("seed").readOnly = $("randomize").checked;
+         if (!$("randomize").checked) {
+            $("unique").checked = false;
+         }
+         $("mirroredlabel").hidden = !$("unique").checked;
+      }
+
+      function updateunique() {
+         if ($("unique").checked) {
+            $("randomize").checked = true;
+         }
+         updaterandomize();
+      }
+
       function updateshowframe() {
          $("framesettings").hidden = $("baserow").hidden = !$("showframe").checked;
          update();
@@ -313,7 +328,7 @@
       }
 
       const settingskey = "hex-jigsaw-settings";
-      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "fit", "fitwidth", "fitheight", "cellsize", "piecesize", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "minpsize", "maxpsize", "variability", "tabsize", "edgestyle", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
+      const settingids = ["puzzle", "seed", "randomize", "shape", "side", "ncols", "nrows", "fit", "fitwidth", "fitheight", "cellsize", "piecesize", "cellshape", "straight", "frame", "showframe", "framecorner", "singlepiece", "unique", "mirrored", "minpsize", "maxpsize", "variability", "tabsize", "edgestyle", "limitcolors", "maxcolors", "separation", "pieceheight", "chamfer", "bottomsonly", "baseheight"];
 
       // Storage can be blocked by the browser or hold something unreadable, and the page works without it.
       function savesettings(generating = false) {
@@ -695,6 +710,21 @@
 
          npieces() {
             return this.pieces.length;
+         }
+
+         // How many pieces have the same shape as another one.
+         nrepeated(flipping) {
+            var shapes = this.pieces.map(p => outlineshape(this.outline(p, 1, this.origin(noborder, 1))));
+            var candidates = new Map();
+            shapes.forEach((shape) => {
+               var key = [...shape].sort().join(" ");
+               candidates.set(key, [...(candidates.get(key) || []), shape]);
+            });
+            var text = (shape) => " " + shape.join(" ") + " ";
+            var matches = (a, b) => text([...a, ...a]).includes(text(b));
+            // Going around a mirror image the same way passes everything in the opposite order.
+            var same = (a, b) => matches(a, b) || (flipping && matches(a, [...b].reverse()));
+            return [...candidates.values()].flatMap(group => group.filter(a => group.some(b => a !== b && same(a, b)))).length;
          }
       }
 
@@ -2611,6 +2641,36 @@
       }
 
       // How far a tile extends above and below its center. Hexagons have corners there, and flat sides at the left and right.
+      // The sides of an outline and the turns between them, in order. Only where it starts depends on how the piece is turned.
+      function outlineshape(outline) {
+         var length = (edge) => Math.hypot(edge.ep.x - edge.sp.x, edge.ep.y - edge.sp.y);
+         var direction = (edge) => Math.atan2(edge.ep.y - edge.sp.y, edge.ep.x - edge.sp.x) * 180 / Math.PI;
+         var edges = outline.filter(edge => length(edge) > 1e-6);
+         var turns = edges.map((edge, i) => Math.round(direction(edge) - direction(edges.at(i - 1)) + 360) % 360);
+         // A straight side can be in several parts.
+         var continues = edges.map((edge, i) => turns[i] == 0 && [edge, edges.at(i - 1)].every(e => e instanceof StraightEdge));
+         var first = continues.indexOf(false);
+         var sides = [];
+         edges.forEach((_, n) => {
+            var i = (first + n) % edges.length;
+            if (continues[i]) {
+               sides.at(-1).length += length(edges[i]);
+            } else {
+               sides.push({ turn: turns[i], bend: edges[i].sign ?? "straight", length: length(edges[i]) });
+            }
+         });
+         return sides.flatMap(side => ["turn" + side.turn, side.bend + ":" + side.length.toFixed(2)]);
+      }
+
+      function uniqueness() {
+         if (!hascells(jig.puzzle) || jig.npieces() < 2) {
+            return "";
+         }
+         var [repeated, flipped] = [false, true].map(flipping => jig.nrepeated(flipping));
+         return (repeated ? ", " + repeated + " not unique" : ", all unique")
+            + (flipped > repeated ? " (" + flipped + (repeated ? "" : " not") + " if flipped over)" : "");
+      }
+
       function tilereach(crad, round = tileshape == "circle") {
          return round ? crad : 2 * crad / Math.sqrt(3);
       }
@@ -2689,24 +2749,51 @@
 
       function generate() {
          if ($("randomize").checked) {
-            $("seed").value = Math.floor(Math.random() * 10000);
+            $("seed").value = randomseed();
          }
          makepuzzle();
+      }
+
+      function randomseed() {
+         return Math.floor(Math.random() * 10000);
       }
 
       function makepuzzle() {
          savesettings(true);
          parse_input();
-         jig = newjigsaw();
-         jig.seed = seed;
-         jig.puzzle = puzzle;
-         jig.fitted = fitted;
-
-         jig.generate();
-         jig.colorseed = seed;
+         jig = $("unique").checked && hascells(puzzle) ? finduniquepieces($("mirrored").checked) : createjigsaw(seed);
+         $("seed").value = jig.seed;
          jig.colorpieces();
          draw();
          savesettings();
+      }
+
+      function createjigsaw(startseed) {
+         // The random numbers come from this, and change it.
+         seed = startseed;
+         var created = newjigsaw();
+         created.seed = startseed;
+         created.puzzle = puzzle;
+         created.fitted = fitted;
+         created.generate();
+         created.colorseed = seed;
+         return created;
+      }
+
+      // Tries the current seed and then random ones. If time runs out, settles for the fewest pieces with the same shape as another.
+      function finduniquepieces(flipping) {
+         const timelimit = 3000;
+         var start = Date.now();
+         var best = { repeated: Infinity };
+         for (var next = seed; best.repeated > 0 && Date.now() - start < timelimit; next = randomseed()) {
+            var tried = createjigsaw(next);
+            var repeated = tried.nrepeated(flipping);
+            if (repeated < best.repeated) {
+               best = { jigsaw: tried, repeated: repeated };
+            }
+         }
+         best.jigsaw.notunique = best.repeated > 0;
+         return best.jigsaw;
       }
 
       function recolor() {
@@ -2775,7 +2862,8 @@
             framedraw.setAttribute("stroke-width", 0.5);
             $("puzzlecontainer").appendChild(framedraw);
          }
-         $("piececount").innerHTML = jig.npieces() + (jig.npieces() == 1 ? " piece" : " pieces");
+         $("piececount").innerHTML = jig.npieces() + (jig.npieces() == 1 ? " piece" : " pieces") + uniqueness();
+         $("uniquenote").hidden = !jig.notunique;
       }
    </script>
    <style>
@@ -2790,14 +2878,14 @@
       .setting[hidden] { display: none; }
       .setting:has(input:disabled) { color: #888; }
       .setting input[type=range] { flex: 1; min-width: 0; margin: 0; }
-      #fitnote { margin: 0 0 0.5em; font-size: smaller; color: #555; }
+      #fitnote, #uniquenote { margin: 0 0 0.5em; font-size: smaller; color: #555; }
       #framerow { align-items: baseline; }
       #framerow label { line-height: 1.9em; }
       #framesettings label { display: block; }
       #puzzlecontainer { display: block; margin-bottom: 1em; }
       #seed:read-only { background: #eee; color: #555; }
       section {padding-left: 3em;}
-      h4 {padding-left: 0; margin-left: -2em;}
+      h4 {padding-left: 0; margin: 15px 1em 10px -2em;}
    </style>
 </head>
 
@@ -2952,10 +3040,15 @@
 	<p>
           <button onclick="generate()">Generate Puzzle</button>
 	  &nbsp;
-          <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> Random seed</label>
+          <label><input id="randomize" type="checkbox" checked onchange="updaterandomize()" /> At random</label>
+	  <span data-puzzles="hex square">
+            <label title="Tries random seeds until no two pieces have the same shape. Turns on Random seed."><input id="unique" type="checkbox" onchange="updateunique()" /> with unique pieces</label>
+            <label id="mirroredlabel" title="Pieces can't be mirror images of each other either, so they're still unique when flipped over." hidden><input id="mirrored" type="checkbox" /> and no mirrored pieces</label>
+         </span>
 	</p>
         <svg id="puzzlecontainer" overflow="visible"></svg>
         <p>Puzzle size: <span id="width">w</span> x <span id="height">h</span> mm, <span id="piececount">0</span></p>
+        <p id="uniquenote" hidden>No puzzle with all unique pieces turned up, so this is the closest one. A larger minimum piece size makes them easier to find.</p>
 	<p id="fitnote" hidden></p>
 	<p>
 	  <span id="scale"></span>
