@@ -3236,30 +3236,32 @@
    <section id="instructions">
       <h3>About the Procedural Puzzle Generator</h3>
       <p>This page makes jigsaw-style puzzles of various sorts that can be laser cut, 3D printed, etc.
-        It is based on open-source code by proceduralpuzzles, with some additions.
-        You may be interested in this similar <a href="https://weevilgenius.github.io/puzzle-generator/">Puzzle Generator</a>.</p>
+        It is based on open-source code by proceduraljigsaw at GitHub, with some additions.
+        You may be interested in a similar <a href="https://weevilgenius.github.io/puzzle-generator/">Puzzle Generator</a>.</p>
 
-       <p>There are four types of puzzle:</p>
+       <p>Four general types of puzzle can be generated:</p>
       <ul>
-         <li><strong>Jigsaw:</strong> Traditional pieces with tabs, in rows and columns.</li>
-         <li><strong>Polyhex:</strong> Branching pieces made of multiple hexagon "cells".</li>
-         <li><strong>Polyomino:</strong> Branching pieces made of multiple square cells, tilted at 45&deg;.</li>
-         <li><strong>Whimsical:</strong> Irregular pieces without tabs, which hold together by growing into each other.</li>
+         <li><strong>Jigsaw:</strong> Traditional jigsaw puzzles with rows and columns of tabbed pieces.</li>
+         <li><strong>Polyhex:</strong> Puzzles with branching pieces made of multiple hexagon "cells".</li>
+         <li><strong>Polyomino:</strong> Puzzles with branching pieces made of multiple square cells, tilted at 45&deg;.</li>
+         <li><strong>Whimsical:</strong> Puzzles with irregular pieces not entirely unlike those found in wooden jigsaw puzzles.</li>
       </ul>
        
       <p>The code runs entirely in the browser; nothing is sent to a server.
         Your most recent settings are saved in your browser for a while, but don't rely on them to remain indefinitely.
         Click <a href="#" onclick="resetsettings()">here</a> if you want to clear all settings and restore the defaults.</p>
 
-      <h3>How do I use it?</h3>
+      <h3>How to make puzzles</h3>
       <p>Choose a puzzle type, change any settings you like, and press <strong>Generate Puzzle</strong>. Some settings change the
          puzzle right away. If it turns gray instead, it doesn't match the settings anymore, and you need to generate a new
-         one. Your settings are saved in your browser for next time.  Some settings don't apply to all puzzle types.</p>
+         one.</p>
       <p>Every puzzle has a <strong>seed</strong>. The same seed and settings always make the same puzzle, so you can write
         one down if you may want it again.  The seed appears in the names of any files you download.
         To enter a particular seed instead of generating a random puzzle, uncheck <strong>At random</strong>.</p>
 
-      <h4>Puzzle settings</h4>
+      <h4>Main puzzle settings</h4>
+
+      <p>Some settings don't apply to all puzzle types.</p>
       <ul>
          <li><strong>Puzzle shape:</strong> Polyhex puzzles can be hexagons instead of rectangles.</li>
          <li><strong>Cell shape:</strong> Polyhex puzzles can be composed of circles instead of hexagons.  Polyominoes can be composed of circles and octagons as well as squares.</li>
@@ -3269,8 +3271,7 @@
             part of the frame (if present).</li>
          <li><strong>Single piece:</strong> Makes one big, branching piece out of about half of the cells, and leaves the rest to
             the frame. This is a decorative setting inspired by Fractalpuzzlejs.</li>
-         <li><strong>Variability:</strong> How uneven the pieces are. At 0%, a jigsaw is a regular grid, and whimsical pieces are
-            nearly square. Whimsical pieces with a low variability don't hold together well.</li>
+         <li><strong>Variability:</strong> How uneven the pieces are. At 0%, a jigsaw is a regular grid, and whimsical pieces lose all their whimsy.</li>
          <li><strong>Tab size:</strong> The width of a jigsaw tab, compared to the shorter side of a piece. Edges without enough
             room for a tab don't get one.</li>
          <li><strong>Straighten edges:</strong> Cuts off the points around the outside of the puzzle. Circles can't be
